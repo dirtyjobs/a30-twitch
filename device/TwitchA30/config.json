@@ -1,0 +1,1 @@
+{"label": "Twitch", "icon": "icon.png", "pyuiEntry": "twitch_a30:run", "description": "Twitch live + VOD (480p)", "devices": ["MIYOO_A30"], "hideInSimpleMode": false}
