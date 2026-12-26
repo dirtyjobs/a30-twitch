@@ -48,7 +48,10 @@ Recently played channels are remembered in `recent.txt` (created at runtime).
   curl (live channels only); preview thumbs come from `static-cdn.jtvnw.net`
   and are cached in `thumbs/`.
 - Input is normalised to `https://www.twitch.tv/<name>` (full URLs used as-is).
-- `yt-dlp --print is_live --print urls` runs on the device.
+- `yt-dlp --print is_live --print urls` runs on the device, format
+  `best[height<=720][vcodec^=avc1]` — Twitch's 720p tier, which is 60 fps on
+  channels whose source is 60 fps (measured on the A30: ytcedar ~64% of one
+  core at 720p60 vs ~48% at 480p30).
 - The result is written to `/tmp/tw_play.txt` (stream URL, title, live/vod,
   source URL), which `play.sh` uses to start the player.
 - Live: no seek (d-pad L/R ignored). VOD: `-ss` restart at the requested

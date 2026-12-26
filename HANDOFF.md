@@ -55,6 +55,26 @@ subset); launch background jobs with `(cmd </dev/null >/dev/null 2>&1 &)`.
 `yt-dlp` on Python 3.10 prints a deprecation warning (harmless, `--no-warnings`
 does not suppress it).
 
+## Resolution / fps (2026-12-26)
+
+Twitch's ladder follows the channel's source: 16:9 channels get 852x480 at the
+"480p" tier (30 fps even when the source is 60); 720p is 1280x720@60 for 60 fps
+sources, 1280x720@30 otherwise; the top entry is the source rendition
+(1920x1080@60, 5-9 Mbps). 4:3 channels (saltybet) have 640x480@60 as source.
+
+`yt-dlp`'s `best` sorts resolution before fps, so a 480p cap meant 30 fps on
+every 60 fps channel (saltybet only escaped because its 60 fps layer is
+640x480). The format selector is now `best[height<=720][vcodec^=avc1]` — the
+720p tier, which is 60 fps whenever the channel streams 60.
+
+Measured on the A30 (xqc live, per 10 s window, one core = 100%):
+
+| rendition | ytcedar | ffmpeg |
+|---|---|---|
+| 480p30 852x480 | 48% | 10% |
+| 720p60 1280x720 | 64% | 16% |
+| 1080p60 1920x1080 | opens and plays; sample interrupted | |
+
 ## App layout & contract
 
 Files in `device/TwitchA30/`:
