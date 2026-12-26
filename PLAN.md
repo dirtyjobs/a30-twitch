@@ -92,5 +92,5 @@ answers 200).
       thumb URL `live_user_<login>-320x180.jpg`, cached in `thumbs/`
 - [x] 6.3 A on a row resolves `https://www.twitch.tv/<login>` and hands off as
       before; B returns to the home list; played login goes to `recent.txt`
-- [ ] 6.4 install on the A30 and confirm the search path; docs updated.
+- [x] 6.4 install on the A30 and confirm the search path; docs updated.
 

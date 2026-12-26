@@ -32,7 +32,9 @@ channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
 Not packaged as a release zip yet. Copy `device/TwitchA30/` to
 `/mnt/SDCARD/App/TwitchA30/` on the A30, and for now copy `yt-dlp`,
 `bin/ytcedar` and `lib/` from the a30-youtube app directory
-(`/mnt/SDCARD/App/YouTubeA30/`). Launch the app from the Spruce Apps menu.
+(`/mnt/SDCARD/App/YouTubeA30/`). The `ytcedar` binary must be the build with
+the 32-byte stage alignment fix (sha256 `4211eff7…`; see `HANDOFF.md`) or
+640x480 streams crash on the first frame. Launch the app from the Spruce Apps menu.
 
 ## channels.txt
 

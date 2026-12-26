@@ -83,6 +83,22 @@ Files in `device/TwitchA30/`:
 
 Logs: `twitch.log` (player), `twitch-ui.log` (UI), `ytcedar.log`, `ytmux.log`.
 
+## ytcedar fix — 640x480 streams crashed (2026-12-26)
+
+saltybet resolved and started, then ytcedar died instantly (`ytcedar_rc=-7`,
+SIGBUS) on every retry. Root cause: FFmpeg 3.2's NEON NV21->BGRA converter
+(`ff_nv21_to_bgra_neon`) stores rows with `vst4.8 ... [r2:0x80]` (16-byte
+alignment hint) into the `stage` buffer, which was `calloc`'d — 8-byte
+aligned on armhf. saltybet's 640x480 rendition landed at `...008`; lofigirl's
+852x480 happened to be 16-aligned, which is why the first tests passed.
+Fix: `posix_memalign(..., 32, ...)` for `stage` in
+`a30-youtube/ytcedar/display_a30.c` (commit 3343e1a there); rebuilt ytcedar
+sha256 `4211eff7308bea7ed961d69b2cf6653b2c82ac9540419998d3e9ff0a1525852f`,
+installed into both `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
+`/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. Re-tested: saltybet TS and a
+lofigirl TS both played clean (rc=0) and saltybet played through `play.sh`
+with audio open.
+
 _2026-12-26. Question: can Twitch play on the Miyoo A30 with **zero transcoding**
 (anywhere)? Answer: **yes — verified end-to-end on the device.** No server, no
 re-encode, no new decode path needed._
