@@ -44,7 +44,7 @@ PLAY_FILE = "/tmp/tw_play.txt"
 CMD_FILE = "/tmp/cmd_to_run.sh"
 PLAY_SCRIPT = APP_DIR + "/play.sh"
 MARKER = "/tmp/tw_opened"
-FORMAT = "best[height<=720][vcodec^=avc1]/best[height<=720]/best"
+FORMAT = "best[height<=360][vcodec^=avc1]/best[height<=360]/best"
 MAX_RECENT = 5
 RESOLVE_TIMEOUT = 120
 CURL = "/mnt/SDCARD/spruce/bin/curl"

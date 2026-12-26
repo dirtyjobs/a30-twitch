@@ -51,7 +51,7 @@ GOOD_JSON = STREAM + "/a30-system.good.json"
 RESUMER = STREAM + "/resume_ui.py"
 PY = "/mnt/SDCARD/spruce/bin/python/bin/python3.10"
 YTDLP = STREAM + "/yt-dlp"
-FORMAT = "best[height<=720][vcodec^=avc1]/best[height<=720]/best"
+FORMAT = "best[height<=360][vcodec^=avc1]/best[height<=360]/best"
 
 
 def yt_env():

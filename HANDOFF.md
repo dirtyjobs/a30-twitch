@@ -64,8 +64,9 @@ sources, 1280x720@30 otherwise; the top entry is the source rendition
 
 `yt-dlp`'s `best` sorts resolution before fps, so a 480p cap meant 30 fps on
 every 60 fps channel (saltybet only escaped because its 60 fps layer is
-640x480). The format selector is now `best[height<=720][vcodec^=avc1]` — the
-720p tier, which is 60 fps whenever the channel streams 60.
+640x480). The format selector is `best[height<=360][vcodec^=avc1]` (his pick:
+360p; 720p60 was tried and dropped). There is no 60 fps transcode below 720p
+on Twitch: 160p/360p/480p are 30 fps; only 720p60 and the source carry 60.
 
 Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 
