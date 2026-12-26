@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Playback controller for the Twitch app on the Miyoo A30.
 
-Reads /tmp/tw_play.txt (line 1 video URL, line 2 audio URL, line 3 title),
-runs Spruce's ffmpeg to mux the two streams into MPEG-TS on a pipe and feeds
+Reads /tmp/tw_play.txt, written by the UI app:
+    line 1 = stream URL (an HLS .m3u8 URL)
+    line 2 = title
+    line 3 = "live" or "vod" (lowercase)
+    line 4 = source URL (e.g. https://www.twitch.tv/lofigirl) used for
+             re-resolve if the first start fails
+
+Runs Spruce's ffmpeg on the single HLS URL, piping MPEG-TS into
 bin/ytcedar (Cedar VE hardware decode, see ytcedar/) to render it, and owns
 the gamepad (/dev/input/event4):
 
     A / START     pause / resume  (SIGSTOP / SIGCONT of ytcedar)
     B / SELECT    end playback (the paused/ended stream counts as finished)
-    D-pad L / R   seek -10 s / +10 s  (ffmpeg + ytcedar are restarted at the
-                  new offset, because a pipe cannot be seeked)
+    D-pad L / R   seek -10 s / +10 s on VODs only (ffmpeg + ytcedar are
+                  restarted at the new offset, because a pipe cannot be
+                  seeked); on live streams the d-pad is ignored
 
 Volume is left to Spruce: the volume rockers on top of the unit drive
 Spruce's buttons_watchdog, which sets ALSA 'Soft Volume Master' (the softvol
@@ -44,7 +51,7 @@ GOOD_JSON = STREAM + "/a30-system.good.json"
 RESUMER = STREAM + "/resume_ui.py"
 PY = "/mnt/SDCARD/spruce/bin/python/bin/python3.10"
 YTDLP = STREAM + "/yt-dlp"
-YDL_FORMAT = "bv*[height<=480][ext=mp4][vcodec^=avc1]+ba[ext=m4a]"
+FORMAT = "best[height<=480][vcodec^=avc1]/best[height<=480]/best"
 
 
 def yt_env():
@@ -53,11 +60,12 @@ def yt_env():
     return env
 
 
-def resolve_urls(vid):
-    """Fresh googlevideo URLs for a video id (used when the first pair 403s)."""
+def resolve_urls(src):
+    """Fresh stream URL + live flag for a source URL (used when the first
+    start fails: the .m3u8 may have expired or the channel went live)."""
     try:
-        p = subprocess.run([PY, YTDLP, "-g", "-f", YDL_FORMAT, "--no-warnings",
-                            "https://www.twitch.com/watch?v=" + vid],
+        p = subprocess.run([PY, YTDLP, "--no-warnings", "--print", "is_live",
+                            "--print", "urls", "-f", FORMAT, src],
                            capture_output=True, text=True, timeout=240,
                            env=yt_env(), cwd=STREAM)
     except Exception as e:
@@ -65,8 +73,18 @@ def resolve_urls(vid):
         return None, None
     lines = [l.strip() for l in (p.stdout or "").splitlines() if l.strip()]
     if len(lines) < 2:
+        log("re-resolve returned no urls for %s" % src)
         return None, None
-    return lines[0], lines[1]
+    live = lines[0].lower() == "true"
+    url = None
+    for l in lines[1:]:
+        if l.startswith("http"):
+            url = l
+            break
+    if not url:
+        log("re-resolve returned no urls for %s" % src)
+        return None, None
+    return url, live
 # Spruce's joypad daemon (4.7.0, measured) maps the physical buttons onto
 # Xbox-style codes with A and B swapped: physical B -> 304 (BTN_A) and
 # physical A -> 305 (BTN_B).  So pause is 305 and quit is 304.
@@ -179,8 +197,9 @@ class _VolGuard(threading.Thread):
 
 
 class Player:
-    def __init__(self, vurl, aurl):
-        self.vurl, self.aurl = vurl, aurl
+    def __init__(self, url):
+        self.url = url
+        self.live = False
         self.ffmpeg = None
         self.dec = None
         self.muxlog = None
@@ -206,11 +225,7 @@ class Player:
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "warning"]
         if pos > 0.5:
             cmd += ["-ss", "%.3f" % pos]
-        cmd += ["-i", self.vurl]
-        if pos > 0.5:
-            cmd += ["-ss", "%.3f" % pos]
-        cmd += ["-i", self.aurl, "-map", "0:v", "-map", "1:a",
-                "-c", "copy", "-f", "mpegts", "-"]
+        cmd += ["-i", self.url, "-c", "copy", "-f", "mpegts", "-"]
         env = os.environ.copy()
         env.pop("LD_LIBRARY_PATH", None)
         env.pop("LD_PRELOAD", None)
@@ -295,6 +310,9 @@ class Player:
             log("pause at %.0fs" % self.position())
 
     def seek(self, delta):
+        if self.live:
+            log("live stream: seek ignored")
+            return
         old = self.position()
         target = max(0.0, old + delta)
         log("seek %+d -> %.0fs" % (delta, target))
@@ -337,27 +355,30 @@ def run():
     except Exception as e:
         log("vol guard not started: %s" % e)
     lines = [l.strip() for l in open(PLAY_FILE).read().splitlines()]
-    if len(lines) < 2 or not lines[0] or not lines[1]:
+    if len(lines) < 3 or not lines[0]:
         log("no urls in " + PLAY_FILE)
         time.sleep(3)
         return 1
-    vurl, aurl = lines[0], lines[1]
-    vid = lines[3] if len(lines) > 3 else ""
+    url = lines[0]
+    title = lines[1]
+    live = (lines[2].lower() == "live")
+    src = lines[3] if len(lines) > 3 else ""
     try:
         subprocess.run(["sh", LONG_TASK, "start", "twitch"], timeout=10,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
 
-    player = Player(vurl, aurl)
+    player = Player(url)
+    player.live = live
     started = player.start_checked(0.0)
-    if not started and vid:
-        log("start failed, re-resolving %s" % vid)
+    if not started and src:
+        log("start failed, re-resolving %s" % src)
         show_buffering()
-        v2, a2 = resolve_urls(vid)
-        if v2 and a2:
-            player.vurl, player.aurl = v2, a2
-            log("fresh urls, retrying")
+        u2, l2 = resolve_urls(src)
+        if u2:
+            player.url, player.live = u2, l2
+            log("fresh url, retrying")
             started = player.start_checked(0.0)
         else:
             log("re-resolve failed")
