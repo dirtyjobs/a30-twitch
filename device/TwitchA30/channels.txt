@@ -1,0 +1,2 @@
+# one channel per line: name, or a full twitch.tv URL
+lofigirl
