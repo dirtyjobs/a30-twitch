@@ -402,11 +402,32 @@ def run():
     signal.signal(signal.SIGHUP, on_term)
 
     quit_now = False
+    restarts = 0
     try:
         while not quit_now:
             if not player.alive():
                 fp, fm = player.returncodes()
                 log("ytcedar ended rc=%s ffmpeg_rc=%s" % (fp, fm))
+                # A live stream can wedge mid-playback (Twitch ad break: the
+                # ad slate has a different SPS/resolution and the VE stalls;
+                # ytcedar then exits 4). Restart the pipeline at the live
+                # edge instead of dropping back to the menu.
+                if player.live and not quit_now and restarts < 30:
+                    restarts += 1
+                    log("live: restarting playback (%d)" % restarts)
+                    player.stop()
+                    show_buffering()
+                    time.sleep(0.5)
+                    if player.start_checked(0.0):
+                        continue
+                    if src:
+                        u2, l2 = resolve_urls(src)
+                        if u2:
+                            player.url, player.live = u2, l2
+                            log("fresh url, retrying")
+                            if player.start_checked(0.0):
+                                continue
+                    log("could not restart live playback")
                 break
             if not player.audio_logged and player.t0 and time.monotonic() - player.t0 > 8.0:
                 player.log_audio()
