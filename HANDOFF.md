@@ -1,5 +1,60 @@
 # HANDOFF — Twitch on the A30
 
+## Device test (2026-12-26)
+
+Installed `device/TwitchA30/` to `/mnt/SDCARD/App/TwitchA30/` on the A30
+(192.168.0.180) over the dropbear SSH helper (tar+base64 pipe; the device has
+no `base64`, decode done with device python3.10). Copied `yt-dlp`,
+`bin/ytcedar` and `lib/*` from `/mnt/SDCARD/App/YouTubeA30/`.
+
+Resolve command (run on device, `unset LD_LIBRARY_PATH` first):
+
+    /mnt/SDCARD/spruce/bin/python/bin/python3.10 /mnt/SDCARD/App/TwitchA30/yt-dlp \
+      --no-warnings --print is_live --print urls \
+      -f "best[height<=480][vcodec^=avc1]/best[height<=480]/best" \
+      https://www.twitch.tv/lofigirl
+
+Live test (channel lofigirl): resolve printed `True` + m3u8 URL
+(`https://use23.playlist.ttvnw.net/v1/playlist/CpwFZyd3qu...`, url_len=985);
+helper printed `mode=live url_len=985`; `/tmp/tw_play.txt` written with mode
+`live`. After `sh play.sh` (started with `(sh play.sh </dev/null >/dev/null
+2>&1 &)` — `setsid` does not exist on the device), twitch.log showed:
+
+    === play Sat Dec 26 22:51:20 UTC 2026 ===
+    22:51:21 play from 0s (ytcedar 2594, ffmpeg 2593)
+    22:51:29 audio /dev/snd/controlC0, /dev/snd/pcmC0D0p, /dev/snd/timer
+
+ytcedar.log:
+
+    minifin-player    0.001 ytcedar: video 852x480 sar 1.000 codec 28
+    minifin-player    0.001 display: video 852x480 sar 1.000 -> 640x360 at 0,60
+    minifin-player    0.020 cedar: VE decoder open 852x480
+    minifin-player    0.188 audio: SDL alsa, 48000 Hz, 1024-frame buffer
+    minifin-player    0.188 ytcedar: audio 48000 Hz 2 ch fmt 8 -> 48000 Hz s16
+    ALSA lib pcm.c:8545:(snd_pcm_recover) underrun occurred
+
+Audio result: OPEN — `/dev/snd/controlC0, /dev/snd/pcmC0D0p, /dev/snd/timer`,
+SDL/alsa 48 kHz. One transient ALSA underrun during startup; no `died` line.
+Stopped with SIGKILL (player 2581, ffmpeg 2593, ytcedar 2594); /proc rescan
+clean.
+
+VOD test: id `314678923` from `--flat-playlist --print url
+https://www.twitch.tv/twitch/videos` (note: `--print id` returns `v`-prefixed
+ids that 404; use `--print url`). Resolve printed `False` + cloudfront URL
+(url_len=111); helper printed `mode=vod url_len=111`; `twitch.log`:
+
+    === play Sat Dec 26 22:54:30 UTC 2026 ===
+    22:54:31 play from 0s (ytcedar 3219, ffmpeg 3218)
+    22:54:39 audio /dev/snd/controlC0, /dev/snd/pcmC0D0p, /dev/snd/timer
+
+VE decoder opened (`cedar: VE decoder open 852x480`), no `died`. Killed
+(3206, 3219), rescan clean.
+
+Gotchas found: no `timeout`/`setsid`/`base64`/`od` on the device (busybox
+subset); launch background jobs with `(cmd </dev/null >/dev/null 2>&1 &)`.
+`yt-dlp` on Python 3.10 prints a deprecation warning (harmless, `--no-warnings`
+does not suppress it).
+
 _2026-12-26. Question: can Twitch play on the Miyoo A30 with **zero transcoding**
 (anywhere)? Answer: **yes — verified end-to-end on the device.** No server, no
 re-encode, no new decode path needed._

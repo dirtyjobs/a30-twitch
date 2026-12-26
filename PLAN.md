@@ -63,13 +63,13 @@ own check and commit.
 
 ## Phase 4 — install and smoke-test on the A30
 
-- [ ] 4.1 copy `device/TwitchA30/` to `/mnt/SDCARD/App/TwitchA30/` on the A30
+- [x] 4.1 copy `device/TwitchA30/` to `/mnt/SDCARD/App/TwitchA30/` on the A30
       (box `python3 -m http.server 8005` + device `curl`)
-- [ ] 4.2 live test: resolve `lofigirl` on device, write `/tmp/tw_play.txt`,
+- [x] 4.2 live test: resolve `lofigirl` on device, write `/tmp/tw_play.txt`,
       run `sh /mnt/SDCARD/App/TwitchA30/play.sh`, wait, check `twitch.log` +
       `ytcedar.log`, ytcedar alive, audio device open; stop it
-- [ ] 4.3 VOD test: resolve a VOD URL the same way, play, confirm it opens
-- [ ] 4.4 record the device results in `HANDOFF.md`; commit.
+- [x] 4.3 VOD test: resolve a VOD URL the same way, play, confirm it opens
+- [x] 4.4 record the device results in `HANDOFF.md`; commit.
 
 ## Phase 5 — docs and publish
 
