@@ -55,6 +55,27 @@ subset); launch background jobs with `(cmd </dev/null >/dev/null 2>&1 &)`.
 `yt-dlp` on Python 3.10 prints a deprecation warning (harmless, `--no-warnings`
 does not suppress it).
 
+## App layout & contract
+
+Files in `device/TwitchA30/`:
+
+- `twitch_a30.py` — PyUI app (home list, resolve, launch)
+- `player.py` — playback (ffmpeg HLS → MPEG-TS pipe → ytcedar)
+- `resume_ui.py` — back-to-app helper (presses A on PyUI's Apps menu)
+- `play.sh` — starts the player from `/tmp/tw_play.txt`
+- `config.json`, `channels.txt`, `icon.png`, `buffering.raw`
+- `recent.txt` — created at runtime (recent channels)
+- `yt-dlp`, `bin/ytcedar`, `lib/` — copied from the YouTubeA30 install for now
+
+`/tmp/tw_play.txt` — written by the app, read by `player.py`, 4 lines:
+
+1. stream URL
+2. title
+3. `live` or `vod`
+4. source Twitch URL (for re-resolve)
+
+Logs: `twitch.log` (player), `twitch-ui.log` (UI), `ytcedar.log`, `ytmux.log`.
+
 _2026-12-26. Question: can Twitch play on the Miyoo A30 with **zero transcoding**
 (anywhere)? Answer: **yes — verified end-to-end on the device.** No server, no
 re-encode, no new decode path needed._

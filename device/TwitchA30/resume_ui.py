@@ -2,10 +2,9 @@
 """Presses A on PyUI's Apps menu as soon as the menu is actually on screen.
 
 Started detached by player.py when playback ends (or fails): PyUI restarts on
-the Apps menu with Twitch still the selected entry; a single A opens it and
-twitch_a30.run() picks up /tmp/tw_resume.json to show the last results grid
-again (thumbnails come straight from the cache). Stops as soon as the app
-writes /tmp/tw_opened (done at the top of run()).
+the Apps menu with Twitch selected; a single A press opens the Twitch app
+again (its home channel list). Stops as soon as the app writes /tmp/tw_opened
+(done at the top of run()).
 
 Readiness: the framebuffer is blanked before PyUI starts, so the first frame
 PyUI paints (non-black /dev/fb0) means the menu is about to come up — press A

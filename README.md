@@ -1,28 +1,66 @@
 # Twitch for the Miyoo A30 (Spruce 4.7.0)
 
-Native Spruce Twitch app: PyUI front end (favourite channel list or OSK
-channel/URL entry) + `yt-dlp -g` resolve + Spruce's static `ffmpeg` rewrapping
-Twitch's HLS to MPEG-TS on a pipe → **Cedar VE hardware H.264 decode**
-(`ytcedar`, from [a30-youtube](https://github.com/dirtyjobs/a30-youtube)),
-SDL2/ALSA audio, direct `/dev/fb0` rotation. No server, no transcoding — Twitch
+Native Spruce Twitch app: a PyUI front end (channel list, or OSK entry of a
+channel name / VOD URL) that resolves the stream with `yt-dlp` on the device,
+rewraps Twitch's HLS to MPEG-TS on a pipe with Spruce's static `ffmpeg`, and
+decodes on **Cedar VE hardware H.264** (`ytcedar`, from
+[a30-youtube](https://github.com/dirtyjobs/a30-youtube)), with SDL2/ALSA
+audio and direct `/dev/fb0` rotation. No server, no transcoding — Twitch
 serves H.264/AAC and the device plays it as-is.
 
-**Status: scaffold.** The full chain was verified end-to-end on hardware
-(2026-12-26: `ffmpeg -i <twitch m3u8> -c copy -f mpegts - | ytcedar` opened a
-real Twitch rendition clean, `video 852x480 codec 28`, Cedar VE decoder open,
-SDL audio 48 kHz). The app itself is not written yet — see `HANDOFF.md`.
+**Status: working (live + VOD verified on an A30, 2026-12-26).** Live:
+channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
+`https://www.twitch.tv/videos/314678923` opened and played. Full log in
+`HANDOFF.md`.
 
-Planned pieces:
-- PyUI-native app reusing the YouTube app's layout (list/OSK, buffering frame,
-  pad handling)
-- yt-dlp (python zipapp) on the A30's Python 3.10 to resolve the stream m3u8
-  (`best[height<=480][vcodec^=avc1]`)
-- Same playback pipe as a30-youtube: Spruce `ffmpeg` → MPEG-TS → `bin/ytcedar`
-- Live: no seek (L/R ignored or restart at live edge); VOD: `-ss` restart
-- Public streams only (no login/cookies)
+## Controls
+
+| Context | Key | Action |
+|---|---|---|
+| Home list | d-pad up/down | select a row |
+| Home list | A | play the selected recent/channel; on the first row, open the keyboard |
+| Home list | B | exit |
+| Playback | A or START | pause/resume |
+| Playback | B or SELECT | quit |
+| Playback | d-pad left/right | seek ±10 s — VODs only (ignored on live) |
+| Playback | volume rockers | Spruce Soft Volume Master |
+
+## Install
+
+Not packaged as a release zip yet. Copy `device/TwitchA30/` to
+`/mnt/SDCARD/App/TwitchA30/` on the A30, and for now copy `yt-dlp`,
+`bin/ytcedar` and `lib/` from the a30-youtube app directory
+(`/mnt/SDCARD/App/YouTubeA30/`). Launch the app from the Spruce Apps menu.
+
+## channels.txt
+
+One channel per line (a bare name is fine) or a full `twitch.tv` URL.
+Recently played channels are remembered in `recent.txt` (created at runtime).
+
+## How it works
+
+- Home list: A on the first row opens the OSK; A on a channel row plays it.
+- Input is normalised to `https://www.twitch.tv/<name>` (full URLs used as-is).
+- `yt-dlp --print is_live --print urls` runs on the device.
+- The result is written to `/tmp/tw_play.txt` (stream URL, title, live/vod,
+  source URL), which `play.sh` uses to start the player.
+- Live: no seek (d-pad L/R ignored). VOD: `-ss` restart at the requested
+  position.
+- Public streams only — no login/cookies.
+
+## Repo layout
+
+- `device/TwitchA30/` — the app (copy to `/mnt/SDCARD/App/TwitchA30/`)
+- `scripts/make_icon.py` — generates `device/TwitchA30/icon.png`
+- `PLAN.md` — build plan and phase checklist
+- `HANDOFF.md` — device test results, app layout, gotchas
 
 Related: https://github.com/dirtyjobs/a30-youtube (player, PyUI app and
 `ytcedar` this reuses) and https://github.com/dirtyjobs/moonlight-a30 (armhf
 build toolchain and device packaging).
+
+Credits: the player/UI are adapted from
+https://github.com/dirtyjobs/a30-youtube; Cedar decode from Zandengoff's
+MiniFin-a30 (GPL-2.0-or-later).
 
 Mirrored on the home forge: `http://192.168.0.69:3000/dirtyjobs/a30-twitch`.
