@@ -18,8 +18,10 @@ channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
 | Context | Key | Action |
 |---|---|---|
 | Home list | d-pad up/down | select a row |
-| Home list | A | play the selected recent/channel; on the first row, open the keyboard |
-| Home list | B | exit |
+| Home list | A | play the selected recent/channel |
+| Home list | A on `Search channels...` | open the keyboard; results grid: d-pad up/down, A play, B back |
+| Home list | A on `Enter channel or VOD URL...` | open the keyboard for a channel name or full VOD URL |
+| Home list | B | exit (from the results grid, back to the home list) |
 | Playback | A or START | pause/resume |
 | Playback | B or SELECT | quit |
 | Playback | d-pad left/right | seek ±10 s — VODs only (ignored on live) |
@@ -40,6 +42,9 @@ Recently played channels are remembered in `recent.txt` (created at runtime).
 ## How it works
 
 - Home list: A on the first row opens the OSK; A on a channel row plays it.
+- `Search channels...` queries Twitch's public GQL `searchFor` via Spruce's
+  curl (live channels only); preview thumbs come from `static-cdn.jtvnw.net`
+  and are cached in `thumbs/`.
 - Input is normalised to `https://www.twitch.tv/<name>` (full URLs used as-is).
 - `yt-dlp --print is_live --print urls` runs on the device.
 - The result is written to `/tmp/tw_play.txt` (stream URL, title, live/vod,

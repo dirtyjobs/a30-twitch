@@ -65,6 +65,13 @@ Files in `device/TwitchA30/`:
 - `play.sh` — starts the player from `/tmp/tw_play.txt`
 - `config.json`, `channels.txt`, `icon.png`, `buffering.raw`
 - `recent.txt` — created at runtime (recent channels)
+- `thumbs/` — created at runtime (cached channel previews)
+- Search: GQL endpoint `https://gql.twitch.tv/gql`, Client-ID
+  `ue6666qo983tsx6so1t0vnawi233wa`; query `searchFor(userQuery,
+  platform:"web")` -> `channels.items` (`login`, `displayName`,
+  `broadcastSettings.title`, `stream.game.name`; live channels only); thumb
+  `https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-320x180.jpg`
+  (200 on device, ~15 KB)
 - `yt-dlp`, `bin/ytcedar`, `lib/` — copied from the YouTubeA30 install for now
 
 `/tmp/tw_play.txt` — written by the app, read by `player.py`, 4 lines:
