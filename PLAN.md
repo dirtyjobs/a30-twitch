@@ -76,3 +76,21 @@ own check and commit.
 - [x] 5.1 README: status (tested on hardware), controls table
 - [x] 5.2 HANDOFF: A30 paths, logs, test commands, gotchas
 - [x] 5.3 push `main` to GitHub; confirm the Forgejo pull mirror caught up
+
+## Phase 6 — search with thumbnails (live channels)
+
+Same shape as a30-youtube's results grid, but Twitch channels come from the
+public Twitch GQL search (verified 2026-12-26 from the A30 with Spruce's curl:
+`searchFor(userQuery, platform:"web")` returns live channels with `login`,
+`displayName`, `stream.game.name`, `broadcastSettings.title`; thumbnail at
+`https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-320x180.jpg`
+answers 200).
+
+- [ ] 6.1 `twitch_a30.py`: home list gains a `Search channels...` row; OSK
+      term → GQL query through Spruce curl → 12 rows
+- [ ] 6.2 thumbnail rows: port `_Thumbs` + `grid_screen` from `youtube_a30.py`,
+      thumb URL `live_user_<login>-320x180.jpg`, cached in `thumbs/`
+- [ ] 6.3 A on a row resolves `https://www.twitch.tv/<login>` and hands off as
+      before; B returns to the home list; played login goes to `recent.txt`
+- [ ] 6.4 install on the A30 and confirm the search path; docs updated.
+
