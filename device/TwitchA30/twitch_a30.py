@@ -1,20 +1,25 @@
 """Twitch for the Miyoo A30 (Spruce 4.7.0) - runs inside PyUI via pyuiEntry.
 
-Home list = "Enter channel or VOD URL..." + saved channels (channels.txt) +
-recent entries. A on the first row opens PyUI's on-screen keyboard for a
-channel name or full URL; A on a channel/recent row plays it directly. The
-term is normalized to a twitch.tv URL and resolved with yt-dlp
-("--print is_live --print urls -f best[height<=480][vcodec^=avc1]/..."),
-which yields the HLS .m3u8 plus whether the stream is live. The result is
-written to /tmp/tw_play.txt (url, title, "live"/"vod", source URL) and
-play.sh is launched through /tmp/cmd_to_run.sh, then PyUI exits so the
-player gets the screen and the sound device.
+Home list = "Search channels...", "Enter channel or VOD URL...", saved
+channels (channels.txt) + recent entries. "Search channels..." opens the
+on-screen keyboard for a term and queries Twitch's GQL searchFor endpoint
+with Spruce curl (live channels only); results show as thumbnail rows (thumb
+left, title right) built from live_user_<login>-320x180.jpg previews cached
+in thumbs/. A on the URL row opens the keyboard for a channel name or full
+URL; A on a channel/recent row plays it directly. The term is normalized to
+a twitch.tv URL and resolved with yt-dlp ("--print is_live --print urls -f
+best[height<=480][vcodec^=avc1]/..."), which yields the HLS .m3u8 plus
+whether the stream is live. The result is written to /tmp/tw_play.txt (url,
+title, "live"/"vod", source URL) and play.sh is launched through
+/tmp/cmd_to_run.sh, then PyUI exits so the player gets the screen and the
+sound device.
 
-No thumbnails, no search; public streams only (login-required channels do
-not resolve).
+Public streams only (login-required channels do not resolve).
 """
 
+import json
 import os
+import queue
 import subprocess
 import threading
 import time
@@ -26,6 +31,7 @@ from display.display import Display
 from display.font_purpose import FontPurpose
 from display.on_screen_keyboard import OnScreenKeyboard
 from display.render_mode import RenderMode
+from display.resize_type import ResizeType
 from themes.theme import Theme
 
 PY = "/mnt/SDCARD/spruce/bin/python/bin/python3.10"
@@ -41,6 +47,17 @@ MARKER = "/tmp/tw_opened"
 FORMAT = "best[height<=480][vcodec^=avc1]/best[height<=480]/best"
 MAX_RECENT = 5
 RESOLVE_TIMEOUT = 120
+CURL = "/mnt/SDCARD/spruce/bin/curl"
+THUMB_DIR = APP_DIR + "/thumbs"
+THUMB_URL = "https://static-cdn.jtvnw.net/previews-ttv/live_user_%s-320x180.jpg"
+GQL_URL = "https://gql.twitch.tv/gql"
+CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
+RESULTS = 12
+ROW_H = 96
+THUMB_W = 160
+THUMB_H = 90
+THUMB_X = 6
+TEXT_X = THUMB_X + THUMB_W + 10
 
 
 def _clean(text):
@@ -64,7 +81,7 @@ def _log(msg):
 
 
 def _env():
-    """Minimal environment for yt-dlp: no PyUI LD_LIBRARY_PATH / LD_PRELOAD."""
+    """Minimal environment for yt-dlp/curl: no PyUI LD_LIBRARY_PATH / LD_PRELOAD."""
     env = {
         "PATH": os.environ.get("PATH", "/mnt/SDCARD/spruce/bin:/usr/bin:/bin"),
         "HOME": "/tmp",
@@ -107,9 +124,295 @@ def _load_channels():
         return []
 
 
-def _normalize(text):
-    """Turn a channel name / @handle / VOD path into a twitch.tv URL."""
-    s = (text or "").strip()
+class _Thumbs:
+    """Background thumbnail downloader (static-cdn.jtvnw.net previews, cached on the card)."""
+
+    def __init__(self):
+        self.q = queue.Queue()
+        self.lock = threading.Lock()
+        self.queued = set()
+        self.failed = set()
+        try:
+            os.makedirs(THUMB_DIR)
+        except OSError:
+            pass
+        t = threading.Thread(target=self._run)
+        t.daemon = True
+        t.start()
+
+    def path(self, key):
+        return os.path.join(THUMB_DIR, key + ".jpg")
+
+    def has(self, key):
+        try:
+            return os.path.getsize(self.path(key)) > 500
+        except OSError:
+            return False
+
+    def want(self, key):
+        if not key or key in self.failed:
+            return
+        if self.has(key):
+            return
+        with self.lock:
+            if key in self.queued:
+                return
+            self.queued.add(key)
+        self.q.put(key)
+
+    def _run(self):
+        while True:
+            key = self.q.get()
+            ok = False
+            tmp = self.path(key) + ".part"
+            try:
+                r = subprocess.run([CURL, "-s", "--max-time", "8", "-o", tmp, THUMB_URL % key],
+                                   capture_output=True, timeout=15, env=_env())
+                if r.returncode == 0 and os.path.getsize(tmp) > 500:
+                    os.replace(tmp, self.path(key))
+                    ok = True
+            except Exception:
+                pass
+            if not ok:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            with self.lock:
+                self.queued.discard(key)
+                if not ok:
+                    self.failed.add(key)
+
+
+class _Ui:
+    def __init__(self):
+        dev = Device.get_device()
+        self.w = dev.screen_width()
+        self.h = dev.screen_height()
+        self.top = Display.get_top_bar_height()
+        self.bottom = Display.get_bottom_bar_height()
+        self.row_h = Display.get_line_height(FontPurpose.LIST) + 8
+        self.usable = self.h - self.top - self.bottom
+        self.visible = max(1, self.usable // self.row_h)
+        self.rows_visible = max(1, self.usable // ROW_H)
+
+    def text_w(self, text, purpose):
+        try:
+            return Display.get_text_width_from_glyphs(purpose, text)
+        except Exception:
+            return len(text) * 10
+
+    def fit(self, text, width, purpose=None):
+        purpose = purpose or FontPurpose.LIST
+        text = _clean(text)
+        try:
+            if self.text_w(text, purpose) <= width:
+                return text
+            lo, hi = 0, len(text)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if self.text_w(text[:mid] + "…", purpose) <= width:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return (text[:lo].rstrip() + "…") if lo else "…"
+        except Exception:
+            return text[:38] + ("…" if len(text) > 38 else "")
+
+    def wrap(self, text, width, purpose=None, max_lines=2):
+        purpose = purpose or FontPurpose.LIST
+        text = _clean(text)
+        if max_lines <= 1:
+            return [self.fit(text, width, purpose)]
+        words = text.split()
+        lines, cur, i = [], "", 0
+        while i < len(words):
+            t = (cur + " " + words[i]).strip()
+            if not cur or self.text_w(t, purpose) <= width:
+                cur, i = t, i + 1
+            else:
+                lines.append(cur)
+                cur = ""
+                if len(lines) >= max_lines - 1:
+                    break
+        if len(lines) < max_lines and (cur or i < len(words)):
+            rest = (cur + " " + " ".join(words[i:])).strip()
+            lines.append(self.fit(rest, width, purpose))
+        return lines[:max_lines] or [""]
+
+    def cut(self, text, prefix=""):
+        text = _clean(text)
+        avail = self.w - 18
+        try:
+            if prefix:
+                avail -= Display.get_text_width_from_glyphs(FontPurpose.LIST, prefix)
+            if Display.get_text_width_from_glyphs(FontPurpose.LIST, text) <= avail:
+                return text
+            lo, hi = 0, len(text)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if Display.get_text_width_from_glyphs(FontPurpose.LIST, text[:mid] + "…") <= avail:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return text[:lo].rstrip() + "…"
+        except Exception:
+            return text[:38] + ("…" if len(text) > 38 else "")
+
+    def message(self, title, line1, line2=""):
+        Display.clear(title)
+        if line1:
+            Display.render_text(text=line1, x=self.w // 2, y=self.h // 2 - 10,
+                                color=Theme.text_color(FontPurpose.MESSAGE),
+                                purpose=FontPurpose.MESSAGE,
+                                render_mode=RenderMode.MIDDLE_CENTER_ALIGNED)
+        if line2:
+            Display.render_text(text=line2, x=self.w // 2, y=self.h // 2 + 22,
+                                color=Theme.text_color(FontPurpose.LIST),
+                                purpose=FontPurpose.LIST,
+                                render_mode=RenderMode.MIDDLE_CENTER_ALIGNED)
+        Display.present()
+
+    def list_screen(self, title, rows, sel, top_idx, footer=""):
+        Display.clear(title)
+        y = self.top + 4
+        last = min(len(rows), top_idx + self.visible)
+        for i in range(top_idx, last):
+            selected = (i == sel)
+            color = (Theme.text_color_selected(FontPurpose.LIST) if selected
+                     else Theme.text_color(FontPurpose.LIST))
+            prefix = "> " if selected else "  "
+            Display.render_text(text=prefix + self.cut(rows[i], prefix),
+                                x=6, y=y, color=color, purpose=FontPurpose.LIST,
+                                render_mode=RenderMode.TOP_LEFT_ALIGNED)
+            y += self.row_h
+        if footer:
+            Display.render_text(text=footer, x=self.w // 2, y=self.h - self.bottom - 2,
+                                color=Theme.text_color(FontPurpose.MESSAGE),
+                                purpose=FontPurpose.MESSAGE,
+                                render_mode=RenderMode.BOTTOM_CENTER_ALIGNED)
+        Display.present()
+
+    def grid_screen(self, title, rows, sel, top_idx, footer="", thumbs=None):
+        """Result rows: thumbnail left, title (+channel) right."""
+        Display.clear(title)
+        y0 = self.top + 2
+        last = min(len(rows), top_idx + self.rows_visible)
+        tx = TEXT_X
+        tw = self.w - tx - 8
+        lh_list = Display.get_line_height(FontPurpose.LIST)
+        lh_msg = Display.get_line_height(FontPurpose.MESSAGE)
+        for i in range(top_idx, last):
+            item = rows[i]
+            y = y0 + (i - top_idx) * ROW_H
+            selected = (i == sel)
+            tcol = (Theme.text_color_selected(FontPurpose.LIST) if selected
+                    else Theme.text_color(FontPurpose.LIST))
+            scol = Theme.text_color(FontPurpose.MESSAGE)
+            if selected:
+                try:
+                    Display.render_box(tcol, 2, y, self.w - 4, 2)
+                    Display.render_box(tcol, 2, y + ROW_H - 3, self.w - 4, 2)
+                    Display.render_box(tcol, 2, y, 2, ROW_H - 1)
+                    Display.render_box(tcol, self.w - 4, y, 2, ROW_H - 1)
+                except Exception:
+                    pass
+            vid = item.get("id")
+            if vid:
+                drew = 0
+                if thumbs is not None and thumbs.has(vid):
+                    try:
+                        drew, _ = Display.render_image(thumbs.path(vid), THUMB_X, y + 3,
+                                                       target_width=THUMB_W,
+                                                       target_height=THUMB_H,
+                                                       resize_type=ResizeType.ZOOM)
+                    except Exception:
+                        drew = 0
+                if not drew:
+                    try:
+                        Display.render_box((48, 48, 48), THUMB_X, y + 3, THUMB_W, THUMB_H)
+                        Display.render_text(
+                            text=self.fit(item.get("title", ""), THUMB_W - 12, FontPurpose.MESSAGE),
+                            x=THUMB_X + 6, y=y + 3 + THUMB_H // 2, color=scol,
+                            purpose=FontPurpose.MESSAGE,
+                            render_mode=RenderMode.MIDDLE_LEFT_ALIGNED)
+                    except Exception:
+                        pass
+                ty = y + 4
+                for ln in self.wrap(item.get("title", ""), tw, FontPurpose.LIST, 2):
+                    try:
+                        Display.render_text(text=ln, x=tx, y=ty, color=tcol,
+                                            purpose=FontPurpose.LIST,
+                                            render_mode=RenderMode.TOP_LEFT_ALIGNED)
+                    except Exception:
+                        pass
+                    ty += lh_list
+                sub = " · ".join(x for x in (item.get("channel"), item.get("duration")) if x)
+                if sub:
+                    sy = max(ty + 2, y + ROW_H - 4 - lh_msg)
+                    try:
+                        Display.render_text(text=self.fit(sub, tw, FontPurpose.MESSAGE),
+                                            x=tx, y=sy, color=scol,
+                                            purpose=FontPurpose.MESSAGE,
+                                            render_mode=RenderMode.TOP_LEFT_ALIGNED)
+                    except Exception:
+                        pass
+            else:
+                try:
+                    Display.render_text(text=">> More results (page %d)" % item.get("page", 2),
+                                        x=self.w // 2, y=y + ROW_H // 2,
+                                        color=tcol, purpose=FontPurpose.LIST,
+                                        render_mode=RenderMode.MIDDLE_CENTER_ALIGNED)
+                except Exception:
+                    pass
+        if footer:
+            Display.render_text(text=footer, x=self.w // 2, y=self.h - self.bottom - 2,
+                                color=Theme.text_color(FontPurpose.MESSAGE),
+                                purpose=FontPurpose.MESSAGE,
+                                render_mode=RenderMode.BOTTOM_CENTER_ALIGNED)
+        Display.present()
+
+    def scroll(self, sel, top_idx, visible=None):
+        visible = visible or self.visible
+        if sel < top_idx:
+            top_idx = sel
+        elif sel >= top_idx + visible:
+            top_idx = sel - visible + 1
+        return max(0, top_idx)
+
+
+def _search(term):
+    """GQL searchFor for live channels (search returns live-only)."""
+    q = ('{ searchFor(userQuery: %s, platform: "web", target: null) '
+         '{ channels { items { login displayName broadcastSettings { title } '
+         'stream { id game { name } } } } } }' % json.dumps(term))
+    payload = json.dumps({"query": q})
+    p = subprocess.run([CURL, "-s", "--max-time", "20", "-X", "POST",
+                        "-H", "Client-ID: " + CLIENT_ID,
+                        "-H", "Content-Type: application/json",
+                        "-d", payload, GQL_URL],
+                       capture_output=True, text=True, timeout=30, env=_env())
+    data = json.loads(p.stdout or "{}")
+    items = (data.get("data", {}).get("searchFor", {}).get("channels", {})
+             .get("items") or [])
+    rows = []
+    for it in items:
+        if not it or not it.get("login") or not it.get("stream"):
+            continue
+        title = ((it.get("broadcastSettings") or {}).get("title")
+                 or it.get("displayName") or it["login"])
+        game = ((it.get("stream") or {}).get("game") or {}).get("name") or ""
+        rows.append({"id": it["login"], "title": title,
+                     "channel": it.get("displayName") or it["login"],
+                     "duration": game or "Live"})
+        if len(rows) >= RESULTS:
+            break
+    return rows
+
+
+def _normalize(term):
+    """Normalize a channel name/handle/VOD path to a Twitch URL."""
+    s = (term or "").strip()
     if not s:
         return ""
     if s.startswith("http://") or s.startswith("https://"):
@@ -119,9 +422,9 @@ def _normalize(text):
     return "https://www.twitch.tv/" + s.lstrip("@").replace(" ", "").lower()
 
 
-def _title_for(text_or_url):
+def _title_for(term):
     """Short display title from whatever the user typed or picked."""
-    s = (text_or_url or "").strip()
+    s = (term or "").strip()
     if s.startswith("http://") or s.startswith("https://"):
         tail = s.rsplit("/", 1)[-1]
         tail = tail.split("?", 1)[0].split("#", 1)[0]
@@ -190,100 +493,71 @@ def _busy(ui, title, line, sub, fn):
     return box.get("r")
 
 
-class _Ui:
-    def __init__(self):
-        dev = Device.get_device()
-        self.w = dev.screen_width()
-        self.h = dev.screen_height()
-        self.top = Display.get_top_bar_height()
-        self.bottom = Display.get_bottom_bar_height()
-        self.row_h = Display.get_line_height(FontPurpose.LIST) + 8
-        self.usable = self.h - self.top - self.bottom
-        self.visible = max(1, self.usable // self.row_h)
-
-    def text_w(self, text, purpose):
-        try:
-            return Display.get_text_width_from_glyphs(purpose, text)
-        except Exception:
-            return len(text) * 10
-
-    def fit(self, text, width, purpose=None):
-        purpose = purpose or FontPurpose.LIST
-        text = _clean(text)
-        try:
-            if self.text_w(text, purpose) <= width:
-                return text
-            lo, hi = 0, len(text)
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if self.text_w(text[:mid] + "…", purpose) <= width:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            return (text[:lo].rstrip() + "…") if lo else "…"
-        except Exception:
-            return text[:38] + ("…" if len(text) > 38 else "")
-
-    def cut(self, text, prefix=""):
-        text = _clean(text)
-        avail = self.w - 18
-        try:
-            if prefix:
-                avail -= Display.get_text_width_from_glyphs(FontPurpose.LIST, prefix)
-            if Display.get_text_width_from_glyphs(FontPurpose.LIST, text) <= avail:
-                return text
-            lo, hi = 0, len(text)
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if Display.get_text_width_from_glyphs(FontPurpose.LIST, text[:mid] + "…") <= avail:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            return text[:lo].rstrip() + "…"
-        except Exception:
-            return text[:38] + ("…" if len(text) > 38 else "")
-
-    def message(self, title, line1, line2=""):
-        Display.clear(title)
-        if line1:
-            Display.render_text(text=line1, x=self.w // 2, y=self.h // 2 - 10,
-                                color=Theme.text_color(FontPurpose.MESSAGE),
-                                purpose=FontPurpose.MESSAGE,
-                                render_mode=RenderMode.MIDDLE_CENTER_ALIGNED)
-        if line2:
-            Display.render_text(text=line2, x=self.w // 2, y=self.h // 2 + 22,
-                                color=Theme.text_color(FontPurpose.LIST),
-                                purpose=FontPurpose.LIST,
-                                render_mode=RenderMode.MIDDLE_CENTER_ALIGNED)
-        Display.present()
-
-    def list_screen(self, title, rows, sel, top_idx, footer=""):
-        Display.clear(title)
-        y = self.top + 4
-        last = min(len(rows), top_idx + self.visible)
+def _search_flow(ui, thumbs, term):
+    """Search term -> thumbnail grid; returns when the user backs out."""
+    ui.message("Twitch", "Searching...", ui.cut(term))
+    _log("search %r" % term)
+    try:
+        results = _busy(ui, "Twitch", "Searching", ui.cut(term), lambda: _search(term))
+    except Exception as e:
+        _log("search failed: %s" % e)
+        ui.message("Twitch", "Search failed", ui.cut(str(e)))
+        time.sleep(2.5)
+        return
+    if not results:
+        ui.message("Twitch", "No results", ui.cut(term))
+        time.sleep(2.5)
+        return
+    sel, top_idx = 0, 0
+    state = None
+    while True:
+        top_idx = ui.scroll(sel, top_idx, ui.rows_visible)
+        need = []
+        last = min(len(results), top_idx + ui.rows_visible + 2)
         for i in range(top_idx, last):
-            selected = (i == sel)
-            color = (Theme.text_color_selected(FontPurpose.LIST) if selected
-                     else Theme.text_color(FontPurpose.LIST))
-            prefix = "> " if selected else "  "
-            Display.render_text(text=prefix + self.cut(rows[i], prefix),
-                                x=6, y=y, color=color, purpose=FontPurpose.LIST,
-                                render_mode=RenderMode.TOP_LEFT_ALIGNED)
-            y += self.row_h
-        if footer:
-            Display.render_text(text=footer, x=self.w // 2, y=self.h - self.bottom - 2,
-                                color=Theme.text_color(FontPurpose.MESSAGE),
-                                purpose=FontPurpose.MESSAGE,
-                                render_mode=RenderMode.BOTTOM_CENTER_ALIGNED)
-        Display.present()
+            login = results[i].get("id")
+            if login:
+                need.append(login)
+                thumbs.want(login)
+        snapshot = (sel, top_idx, len(results), tuple(thumbs.has(v) for v in need))
+        if snapshot != state:
+            ui.grid_screen(ui.cut("Channels: " + term), results, sel, top_idx,
+                           footer="A: play   B: back", thumbs=thumbs)
+            state = snapshot
+        if not Controller.get_input():
+            time.sleep(0.04)
+            continue
+        inp = Controller.last_input()
+        if inp == ControllerInput.B:
+            try:
+                Display.clear_image_cache()
+            except Exception:
+                pass
+            return
+        elif inp == ControllerInput.DPAD_UP:
+            sel = len(results) - 1 if sel <= 0 else sel - 1
+        elif inp == ControllerInput.DPAD_DOWN:
+            sel = 0 if sel >= len(results) - 1 else sel + 1
+        elif inp == ControllerInput.A:
+            item = results[sel]
+            title = item["title"]
+            url = "https://www.twitch.tv/" + item["id"]
+            ui.message("Twitch", "Resolving...", ui.cut(title))
+            _log("resolve %s" % url)
+            try:
+                stream_url, live = _busy(ui, "Twitch", "Resolving", ui.cut(title),
+                                         lambda: _resolve(url))
+            except Exception as e:
+                _log("resolve failed: %s" % e)
+                ui.message("Twitch", "Could not resolve", ui.cut(str(e)))
+                time.sleep(3)
+                continue
+            _save_recent(item["id"])
+            _hand_off(title, stream_url, live, url)
+            ui.message("Twitch", "Opening...", ui.cut(title))
+            time.sleep(0.4)
+            _exit_pyui()
 
-    def scroll(self, sel, top_idx, visible=None):
-        visible = visible or self.visible
-        if sel < top_idx:
-            top_idx = sel
-        elif sel >= top_idx + visible:
-            top_idx = sel - visible + 1
-        return max(0, top_idx)
 
 def run(**kwargs):
     _log("open")
@@ -293,8 +567,10 @@ def run(**kwargs):
     except OSError:
         pass
     ui = _Ui()
+    thumbs = _Thumbs()
     while True:
-        rows = ["Enter channel or VOD URL..."] + _load_channels() + _load_recent()
+        rows = (["Search channels...", "Enter channel or VOD URL..."]
+                + _load_channels() + _load_recent())
         seen = set()
         uniq = []
         for r in rows:
@@ -304,7 +580,7 @@ def run(**kwargs):
                 uniq.append(r)
         rows = uniq
         sel, top_idx = 0, 0
-        text = None
+        mode, text = None, None
         while True:
             ui.list_screen("Twitch", rows, sel, top_idx, footer="A: play   B: exit")
             if not Controller.get_input():
@@ -320,13 +596,22 @@ def run(**kwargs):
                 sel = 0 if sel >= len(rows) - 1 else sel + 1
             elif inp == ControllerInput.A:
                 if sel == 0:
-                    text = OnScreenKeyboard().get_input("Twitch channel or URL", starting_text="")
+                    mode = "search"
+                    text = (OnScreenKeyboard().get_input("Search Twitch",
+                                                         starting_text="") or "").strip()
+                    if not text:
+                        continue
+                elif sel == 1:
+                    mode = "url"
+                    text = (OnScreenKeyboard().get_input("Twitch channel or URL",
+                                                         starting_text="") or "").strip()
                 else:
+                    mode = "play"
                     text = rows[sel]
-                text = (text or "").strip()
                 break
             top_idx = ui.scroll(sel, top_idx)
-        if not text:
+        if mode == "search":
+            _search_flow(ui, thumbs, text)
             continue
         url = _normalize(text)
         if not url:
