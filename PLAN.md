@@ -75,4 +75,4 @@ own check and commit.
 
 - [x] 5.1 README: status (tested on hardware), controls table
 - [x] 5.2 HANDOFF: A30 paths, logs, test commands, gotchas
-- [ ] 5.3 push `main` to GitHub; confirm the Forgejo pull mirror caught up
+- [x] 5.3 push `main` to GitHub; confirm the Forgejo pull mirror caught up
