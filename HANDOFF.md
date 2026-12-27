@@ -130,12 +130,18 @@ while the ad jingle and then the channel's audio played).
 
 Two changes:
 
-- `ytcedar` (a30-youtube commit 504f69c): 200 consecutive `cedar_send` failures
-  (~1 s) now log `ytcedar: video stalled, requesting restart` and exit **4**
+- `ytcedar` (a30-youtube 504f69c + follow-up): consecutive `cedar_send`
+  failures log `ytcedar: video stalled, requesting restart` and exit **4**
   instead of looping; the per-packet `stream buffer full` log was dropped.
-  sha256 `c44680ca6ce3d44913fd8c9fb91aa7039cef7bf8250cddb40c56a728db4d6583`,
+  Packets arrive at stream rate (33 ms at 30 fps), so the first cut (200
+  failures) took ~7 s to fire — measured in the 19:04 ad break: first failure
+  474.5 s, stall exit 481.4 s. Now it also fires after 0.8 s once 10 failures
+  accumulate. sha256 `41a7f7f94bee256a0128487624519465372cfd921cd49ef365a1a87760e6b86a`,
   installed in both `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
-  `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`.
+  `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. The 19:04/19:07 ad break proved
+  the whole loop end to end: stall at break start → restart (1) → decoder
+  opens on the 256x144 ad slate → stall again at break end → restart (2) →
+  channel 480x360 back.
 - `player.py`: when ytcedar exits while `live` and the user has not quit, it
   shows the buffering frame and restarts the pipeline at the live edge
   (re-resolving the URL if the first restart fails, up to 30 times);
