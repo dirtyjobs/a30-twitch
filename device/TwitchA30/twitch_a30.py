@@ -447,6 +447,58 @@ def _search(term):
     return rows
 
 
+def _viewers_label(n):
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return ""
+    if n >= 1000000:
+        return "%.1fM watching" % (n / 1000000.0)
+    if n >= 1000:
+        return "%.1fK watching" % (n / 1000.0)
+    return "%d watching" % n
+
+
+def _search_games(term):
+    """Games (categories) matching the term via GQL searchFor."""
+    q = ('{ searchFor(userQuery: %s, platform: "web", target: null) '
+         '{ games { items { id name displayName } } } }' % json.dumps(term))
+    items = ((((_gql_curl(q).get("data") or {}).get("searchFor") or {})
+              .get("games") or {}).get("items") or [])
+    out = []
+    seen = set()
+    for g in items:
+        name = g.get("name") or g.get("displayName")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append({"name": name, "display": _clean(g.get("displayName") or name)})
+        if len(out) >= RESULTS:
+            break
+    return out
+
+
+def _game_streams(name):
+    """Top live streams of a game: rows for the channel grid."""
+    q = ('{ game(name: %s) { streams(first: %d, options: {sort: VIEWER_COUNT}) '
+         '{ edges { node { title viewersCount broadcaster { login displayName } } } } } }'
+         % (json.dumps(name), RESULTS))
+    game = (_gql_curl(q).get("data") or {}).get("game") or {}
+    edges = ((game.get("streams") or {}).get("edges")) or []
+    out = []
+    for e in edges:
+        n = (e or {}).get("node") or {}
+        bc = n.get("broadcaster") or {}
+        login = bc.get("login")
+        if not login:
+            continue
+        out.append({"id": login,
+                    "title": n.get("title") or login,
+                    "channel": bc.get("displayName") or login,
+                    "duration": _viewers_label(n.get("viewersCount"))})
+    return out
+
+
 def _normalize(term):
     """Normalize a channel name/handle/VOD path to a Twitch URL."""
     s = (term or "").strip()
@@ -684,21 +736,8 @@ def _quality_flow(ui):
         top_idx = ui.scroll(sel, top_idx)
 
 
-def _search_flow(ui, thumbs, term):
-    """Search term -> thumbnail grid; returns when the user backs out."""
-    ui.message("Twitch", "Searching...", ui.cut(term))
-    _log("search %r" % term)
-    try:
-        results = _busy(ui, "Twitch", "Searching", ui.cut(term), lambda: _search(term))
-    except Exception as e:
-        _log("search failed: %s" % e)
-        ui.message("Twitch", "Search failed", ui.cut(str(e)))
-        time.sleep(2.5)
-        return
-    if not results:
-        ui.message("Twitch", "No results", ui.cut(term))
-        time.sleep(2.5)
-        return
+def _results_flow(ui, thumbs, results, title):
+    """Channel thumbnail grid: A plays the selected channel, B returns."""
     sel, top_idx = 0, 0
     state = None
     while True:
@@ -712,7 +751,7 @@ def _search_flow(ui, thumbs, term):
                 thumbs.want(login)
         snapshot = (sel, top_idx, len(results), tuple(thumbs.has(v) for v in need))
         if snapshot != state:
-            ui.grid_screen(ui.cut("Channels: " + term), results, sel, top_idx,
+            ui.grid_screen(title, results, sel, top_idx,
                            footer="A: play   B: back", thumbs=thumbs)
             state = snapshot
         if not Controller.get_input():
@@ -750,6 +789,75 @@ def _search_flow(ui, thumbs, term):
             _exit_pyui()
 
 
+def _search_flow(ui, thumbs, term):
+    """Search term -> channel thumbnail grid; returns when the user backs out."""
+    ui.message("Twitch", "Searching...", ui.cut(term))
+    _log("search %r" % term)
+    try:
+        results = _busy(ui, "Twitch", "Searching", ui.cut(term), lambda: _search(term))
+    except Exception as e:
+        _log("search failed: %s" % e)
+        ui.message("Twitch", "Search failed", ui.cut(str(e)))
+        time.sleep(2.5)
+        return
+    if not results:
+        ui.message("Twitch", "No results", ui.cut(term))
+        time.sleep(2.5)
+        return
+    _results_flow(ui, thumbs, results, ui.cut("Channels: " + term))
+
+
+def _games_flow(ui, thumbs, term):
+    """Search term -> game list -> top live streams of the picked game."""
+    ui.message("Twitch", "Searching games...", ui.cut(term))
+    _log("games %r" % term)
+    try:
+        games = _busy(ui, "Twitch", "Searching games", ui.cut(term),
+                      lambda: _search_games(term))
+    except Exception as e:
+        _log("game search failed: %s" % e)
+        ui.message("Twitch", "Search failed", ui.cut(str(e)))
+        time.sleep(2.5)
+        return
+    if not games:
+        ui.message("Twitch", "No games", ui.cut(term))
+        time.sleep(2.5)
+        return
+    names = [g["display"] for g in games]
+    sel, top_idx = 0, 0
+    while True:
+        ui.list_screen(ui.cut("Games: " + term), names, sel, top_idx,
+                       footer="A: live streams   B: back")
+        if not Controller.get_input():
+            time.sleep(0.04)
+            continue
+        inp = Controller.last_input()
+        if inp == ControllerInput.B:
+            return
+        elif inp == ControllerInput.DPAD_UP:
+            sel = len(games) - 1 if sel <= 0 else sel - 1
+        elif inp == ControllerInput.DPAD_DOWN:
+            sel = 0 if sel >= len(games) - 1 else sel + 1
+        elif inp == ControllerInput.A:
+            g = games[sel]
+            ui.message("Twitch", "Loading streams...", ui.cut(g["display"]))
+            _log("game streams %r" % g["name"])
+            try:
+                streams = _busy(ui, "Twitch", "Loading streams", ui.cut(g["display"]),
+                                lambda: _game_streams(g["name"]))
+            except Exception as e:
+                _log("game streams failed: %s" % e)
+                ui.message("Twitch", "Failed", ui.cut(str(e)))
+                time.sleep(2.5)
+                continue
+            if not streams:
+                ui.message("Twitch", "No live streams", ui.cut(g["display"]))
+                time.sleep(2.5)
+                continue
+            _results_flow(ui, thumbs, streams, ui.cut(g["display"] + ": live"))
+        top_idx = ui.scroll(sel, top_idx)
+
+
 def run(**kwargs):
     _log("open")
     try:
@@ -760,7 +868,8 @@ def run(**kwargs):
     ui = _Ui()
     thumbs = _Thumbs()
     while True:
-        rows = (["Search channels...", "Enter channel or VOD URL...",
+        rows = (["Search channels...", "Search games...",
+                 "Enter channel or VOD URL...",
                  "Quality: " + _quality_label(_load_quality())]
                 + _load_channels() + _load_recent())
         seen = set()
@@ -794,10 +903,16 @@ def run(**kwargs):
                     if not text:
                         continue
                 elif sel == 1:
+                    mode = "games"
+                    text = (OnScreenKeyboard().get_input("Search Twitch games",
+                                                         starting_text="") or "").strip()
+                    if not text:
+                        continue
+                elif sel == 2:
                     mode = "url"
                     text = (OnScreenKeyboard().get_input("Twitch channel or URL",
                                                          starting_text="") or "").strip()
-                elif sel == 2:
+                elif sel == 3:
                     mode = "quality"
                 else:
                     mode = "play"
@@ -806,6 +921,9 @@ def run(**kwargs):
             top_idx = ui.scroll(sel, top_idx)
         if mode == "search":
             _search_flow(ui, thumbs, text)
+            continue
+        if mode == "games":
+            _games_flow(ui, thumbs, text)
             continue
         if mode == "quality":
             _quality_flow(ui)

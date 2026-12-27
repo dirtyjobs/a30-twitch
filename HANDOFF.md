@@ -233,6 +233,22 @@ pipe)._
   `lofigirl` 0.58 s; expired VOD 0.35 s → "That VOD is not available.";
   unknown channel 0.33 s.
 
+## Game search (2026-12-27)
+
+- New home row `Search games...`: OSK → GQL
+  `searchFor(userQuery:) { games { items { id name displayName } } }`
+  (~0.5-1 s, deduped by name), plain list of games → A → GQL
+  `game(name:) { streams(first: 12, options: {sort: VIEWER_COUNT}) { edges
+  { node { title viewersCount broadcaster { login displayName } } } } }`
+  (~0.3 s) → the existing channel thumbnail grid (title, channel ·
+  "14.8K watching", live preview thumbs) → A resolves and plays via
+  `www.twitch.tv/<login>` (verified: top Fortnite stream `lacy` resolved in
+  0.68 s, live).
+- `_search_flow`'s grid loop was factored into `_results_flow(ui, thumbs,
+  results, title)` and is shared by channel search and game streams.
+- Home row order is now: 0 Search channels…, 1 Search games…, 2 Enter
+  channel or VOD URL…, 3 Quality: …, 4+ channels + recents.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin
