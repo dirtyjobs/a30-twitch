@@ -556,7 +556,7 @@ def _dim(color, k=0.72):
 
 def _home_rows():
     """Home list: 4 fixed rows, then the 'Saved:' channels.txt entries, the
-    'Recent:' visited entries (deduped) and the 'Recent games:' game search
+    'Recent channels:' visited entries (deduped) and the 'Recent games:' game search
     terms. Returns (rows, g_idx): g_idx maps a row index to its game term.
     Section headers start with HDR and are skipped by navigation."""
     head = ["Search live channels...", "Search games...",
@@ -579,7 +579,7 @@ def _home_rows():
         rows.append(HDR + "Saved:")
         rows.extend(saved)
     if recent:
-        rows.append(HDR + "Recent:")
+        rows.append(HDR + "Recent channels:")
         rows.extend(recent)
     g_idx = {}
     grew = _load_recent_games()

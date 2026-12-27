@@ -325,6 +325,12 @@ pipe)._
   walk skipping headers, save order/limit, delete isolation, empty section
   hides its header.
 
+## Heading rename (2026-12-27)
+
+- `Recent:` -> `Recent channels:` (matches the YouTube app's `Recent
+  channels:` section now that `Recent games:` sits under it). Same HDR
+  marker, nothing else changed. Release v1.13.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin
