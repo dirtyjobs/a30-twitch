@@ -9,14 +9,6 @@ static `ffmpeg`, and decodes on **Cedar VE hardware H.264** (`ytcedar`, from
 audio and direct `/dev/fb0` rotation. Twitch serves H.264/AAC and the device
 plays it as-is, straight from the live edge.
 
-**Status: working** (verified on an A30): live + VOD playback, live-channel
-search with thumbnails, game search → top live streams (30 per page, GQL
-cursor), saved channels + recent channels + recent game searches under dim
-section headers (SELECT deletes an entry), home-list quality picker
-(160p / 360p / 480p, default 360p), automatic recovery across Twitch live ad
-breaks and the valid-rectangle display fix (no padded right edge at 160p or
-480p). Full log in `HANDOFF.md`.
-
 ## Controls
 
 | Context | Key | Action |
