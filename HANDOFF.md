@@ -192,6 +192,30 @@ pipe)._
   restart (previously only `player.live` restarted; a VOD stall dropped back
   to the menu). Live still restarts at the live edge, restarts capped at 30.
 
+## Direct Twitch resolve (2026-12-27)
+
+- "Resolving..." on the device took ~18 s. Measured: `yt-dlp --version` alone
+  is 6.1 s (Python 3.10 import at 648 MHz) and the full
+  `yt-dlp --print is_live --print urls` for a live channel 17.8 s, while the
+  two HTTPS calls Twitch needs take 0.59 s total via curl:
+  `POST gql.twitch.tv/gql` `streamPlaybackAccessToken` 0.33 s and
+  `GET usher.ttvnw.net/api/channel/hls/<login>.m3u8?...&sig&token` 0.26 s.
+- `twitch_a30.py` `_resolve()` and `player.py` `resolve_urls()` now do that
+  direct flow first (Client-ID `ue6666qo983tsx6so1t0vnawi233wa`, query string
+  with `allow_source/allow_audio_only/allow_spectre/p/platform/player/
+  supported_codecs/playlist_include_framerate/sig/token`), pick the H.264
+  rendition with the tallest `RESOLUTION` height `<= quality.txt`, and fall
+  back to yt-dlp when the URL is not a plain channel/VOD or the GQL answer is
+  empty. VODs use `videoPlaybackAccessToken(id: "<digits>")` + `usher/vod/
+  <id>.m3u8` (the old test VOD 314678923 has expired — yt-dlp also reports it
+  "does not exist" — so the VOD branch is untested live, same mechanism).
+- Device test: `direct_resolve("https://www.twitch.tv/lofigirl", 480)` →
+  0.66 s, rung picked via ffprobe = h264 852x480 30 fps; cap 360 → 640x360
+  stream, cap 160 → 284x160; nonexistent VOD → None in 0.33 s (yt-dlp
+  fallback then reports "does not exist").
+- UI log line: `resolve direct live` / `direct resolve returned nothing,
+  yt-dlp fallback` / `direct resolve failed (...), yt-dlp fallback`.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

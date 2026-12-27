@@ -25,6 +25,8 @@ in a30-system.json .vol.  Doing volume here too only fought that.
 """
 import json
 import os
+import random
+import re
 import select
 import signal
 import struct
@@ -32,6 +34,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 
 STREAM = "/mnt/SDCARD/App/TwitchA30"
 FFMPEG = "/mnt/SDCARD/spruce/bin/ffmpeg"
@@ -52,6 +55,10 @@ RESUMER = STREAM + "/resume_ui.py"
 PY = "/mnt/SDCARD/spruce/bin/python/bin/python3.10"
 YTDLP = STREAM + "/yt-dlp"
 QUALITY_FILE = STREAM + "/quality.txt"
+CURL = "/mnt/SDCARD/spruce/bin/curl"
+GQL_URL = "https://gql.twitch.tv/gql"
+CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
+USHER = "https://usher.ttvnw.net"
 
 
 def _quality_height():
@@ -77,9 +84,92 @@ def yt_env():
     return env
 
 
+# --- fast resolve: Twitch's own GQL token + usher request, yt-dlp fallback ---
+_VOD_RE = re.compile(r"twitch\.tv/(?:[^/]+/)?videos?/(\d+)|twitch\.tv/[^/]+/v/(\d+)")
+_CHAN_RE = re.compile(r"twitch\.tv/([A-Za-z0-9_]{2,25})/?(?:$|[?#])")
+_NOT_CHANNELS = {"videos", "directory", "search", "settings", "downloads", "jobs",
+                 "turbo", "subscriptions", "wallet", "drops", "inventory", "p"}
+
+
+def _twitch_target(src):
+    """('vod', digits) or ('live', login) for a plain twitch URL, else None."""
+    s = (src or "").strip()
+    m = _VOD_RE.search(s)
+    if m:
+        return ("vod", m.group(1) or m.group(2))
+    m = _CHAN_RE.search(s)
+    if m and m.group(1).lower() not in _NOT_CHANNELS:
+        return ("live", m.group(1).lower())
+    return None
+
+
+def direct_resolve(src, cap):
+    """(url, live) via GQL playback token + usher master playlist, or None."""
+    tgt = _twitch_target(src)
+    if not tgt:
+        return None
+    kind, ident = tgt
+    if kind == "live":
+        q = ('{streamPlaybackAccessToken(channelName: %s, params: {platform: "web", '
+             'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
+             % json.dumps(ident))
+        method, path = "streamPlaybackAccessToken", "api/channel/hls"
+    else:
+        q = ('{videoPlaybackAccessToken(id: %s, params: {platform: "web", '
+             'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
+             % json.dumps(ident))
+        method, path = "videoPlaybackAccessToken", "vod"
+    p = subprocess.run([CURL, "-s", "--max-time", "20", "-X", "POST",
+                        "-H", "Client-ID: " + CLIENT_ID,
+                        "-H", "Content-Type: application/json",
+                        "-d", json.dumps({"query": q}), GQL_URL],
+                       capture_output=True, text=True, timeout=30,
+                       env=yt_env(), cwd=STREAM)
+    tok = ((json.loads(p.stdout or "{}").get("data") or {}).get(method) or {})
+    val, sig = tok.get("value"), tok.get("signature")
+    if not val or not sig:
+        return None
+    qs = urllib.parse.urlencode({
+        "allow_source": "true", "allow_audio_only": "true", "allow_spectre": "true",
+        "p": random.randint(1000000, 10000000), "platform": "web", "player": "twitchweb",
+        "supported_codecs": "av1,h265,h264", "playlist_include_framerate": "true",
+        "sig": sig, "token": val})
+    p = subprocess.run([CURL, "-s", "--max-time", "20",
+                        "%s/%s/%s.m3u8?%s" % (USHER, path, ident, qs)],
+                       capture_output=True, text=True, timeout=30,
+                       env=yt_env(), cwd=STREAM)
+    lines = (p.stdout or "").splitlines()
+    best = None
+    for i, l in enumerate(lines):
+        if not l.startswith("#EXT-X-STREAM-INF"):
+            continue
+        m = re.search(r"RESOLUTION=(\d+)x(\d+)", l)
+        url = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if not m or not url.startswith("http"):
+            continue
+        h = int(m.group(2))
+        if h > cap:
+            continue
+        codecs = re.search(r'CODECS="([^"]*)"', l)
+        avc = 1 if (codecs and codecs.group(1).startswith("avc1")) else 0
+        score = (avc, h)
+        if best is None or score > best[0]:
+            best = (score, url)
+    if not best:
+        return None
+    return (best[1], kind == "live")
+
+
 def resolve_urls(src):
     """Fresh stream URL + live flag for a source URL (used when the first
     start fails: the .m3u8 may have expired or the channel went live)."""
+    try:
+        r = direct_resolve(src, _quality_height())
+        if r:
+            log("re-resolve direct %s" % ("live" if r[1] else "vod"))
+            return r
+    except Exception as e:
+        log("re-resolve direct failed: %s" % e)
     try:
         p = subprocess.run([PY, YTDLP, "--no-warnings", "--print", "is_live",
                             "--print", "urls", "-f", _format(), src],

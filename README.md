@@ -34,7 +34,7 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 
 1. Download the latest zip from
    [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
-   (`TwitchA30-Spruce470-v1.3.zip`).
+   (`TwitchA30-Spruce470-v1.4.zip`).
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 
@@ -57,9 +57,14 @@ Recently played channels are remembered in `recent.txt` (created at runtime).
   curl (live channels only); preview thumbs come from `static-cdn.jtvnw.net`
   and are cached in `thumbs/`.
 - Input is normalised to `https://www.twitch.tv/<name>` (full URLs used as-is).
-- `yt-dlp --print is_live --print urls` runs on the device, format
-  `best[height<=N][vcodec^=avc1]` where N is the quality picked in the
-  `Quality:` row (160p / 360p / 480p, default 360p; saved in `quality.txt`).
+- Resolving (the "Resolving..." screen) asks Twitch directly: a GQL
+  `streamPlaybackAccessToken` POST (or `videoPlaybackAccessToken` for VODs)
+  via Spruce's curl, then the usher master playlist, and picks the H.264
+  rendition whose height is the largest `<= N` (N = the `Quality:` row:
+  160p / 360p / 480p, default 360p, saved in `quality.txt`). ~0.6 s on the
+  device, vs ~18 s for the yt-dlp run it replaces; yt-dlp is kept as the
+  fallback (also in `player.py`'s re-resolve) for anything that is not a
+  plain channel/VOD URL or if the GQL call fails.
   360p is 640x360 on 16:9 channels — 1:1 with the on-screen picture, 30 fps.
 - The result is written to `/tmp/tw_play.txt` (stream URL, title, live/vod,
   source URL), which `play.sh` uses to start the player.

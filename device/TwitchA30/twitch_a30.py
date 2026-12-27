@@ -21,9 +21,12 @@ Public streams only (login-required channels do not resolve).
 import json
 import os
 import queue
+import random
+import re
 import subprocess
 import threading
 import time
+import urllib.parse
 
 from controller.controller import Controller
 from controller.controller_inputs import ControllerInput
@@ -54,6 +57,7 @@ THUMB_DIR = APP_DIR + "/thumbs"
 THUMB_URL = "https://static-cdn.jtvnw.net/previews-ttv/live_user_%s-320x180.jpg"
 GQL_URL = "https://gql.twitch.tv/gql"
 CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
+USHER = "https://usher.ttvnw.net"
 RESULTS = 12
 ROW_H = 96
 THUMB_W = 160
@@ -466,8 +470,99 @@ def _title_for(term):
     return _clean(s)[:40]
 
 
+# --- fast resolve: Twitch's own 2-request flow (GQL token + usher m3u8) ----
+# yt-dlp costs ~18 s on the A30 (6 s Python import alone); this is ~1 s and
+# falls back to yt-dlp for anything that is not a plain channel/VOD URL.
+_VOD_RE = re.compile(r"twitch\.tv/(?:[^/]+/)?videos?/(\d+)|twitch\.tv/[^/]+/v/(\d+)")
+_CHAN_RE = re.compile(r"twitch\.tv/([A-Za-z0-9_]{2,25})/?(?:$|[?#])")
+_NOT_CHANNELS = {"videos", "directory", "search", "settings", "downloads", "jobs",
+                 "turbo", "subscriptions", "wallet", "drops", "inventory", "p"}
+
+
+def _twitch_target(src):
+    """('vod', digits) or ('live', login) for a plain twitch URL, else None."""
+    s = (src or "").strip()
+    m = _VOD_RE.search(s)
+    if m:
+        return ("vod", m.group(1) or m.group(2))
+    m = _CHAN_RE.search(s)
+    if m and m.group(1).lower() not in _NOT_CHANNELS:
+        return ("live", m.group(1).lower())
+    return None
+
+
+def _gql_curl(query, timeout=20):
+    payload = json.dumps({"query": query})
+    p = subprocess.run([CURL, "-s", "--max-time", str(timeout), "-X", "POST",
+                        "-H", "Client-ID: " + CLIENT_ID,
+                        "-H", "Content-Type: application/json",
+                        "-d", payload, GQL_URL],
+                       capture_output=True, text=True, timeout=timeout + 8,
+                       env=_env())
+    return json.loads(p.stdout or "{}")
+
+
+def _direct_resolve(src, cap):
+    """(url, live) via GQL playback token + usher master playlist, or None."""
+    tgt = _twitch_target(src)
+    if not tgt:
+        return None
+    kind, ident = tgt
+    if kind == "live":
+        q = ('{streamPlaybackAccessToken(channelName: %s, params: {platform: "web", '
+             'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
+             % json.dumps(ident))
+        tok = (_gql_curl(q).get("data") or {}).get("streamPlaybackAccessToken") or {}
+        path = "api/channel/hls"
+    else:
+        q = ('{videoPlaybackAccessToken(id: %s, params: {platform: "web", '
+             'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
+             % json.dumps(ident))
+        tok = (_gql_curl(q).get("data") or {}).get("videoPlaybackAccessToken") or {}
+        path = "vod"
+    val, sig = tok.get("value"), tok.get("signature")
+    if not val or not sig:
+        return None
+    qs = urllib.parse.urlencode({
+        "allow_source": "true", "allow_audio_only": "true", "allow_spectre": "true",
+        "p": random.randint(1000000, 10000000), "platform": "web", "player": "twitchweb",
+        "supported_codecs": "av1,h265,h264", "playlist_include_framerate": "true",
+        "sig": sig, "token": val})
+    p = subprocess.run([CURL, "-s", "--max-time", "20",
+                        "%s/%s/%s.m3u8?%s" % (USHER, path, ident, qs)],
+                       capture_output=True, text=True, timeout=30, env=_env())
+    lines = (p.stdout or "").splitlines()
+    best = None
+    for i, l in enumerate(lines):
+        if not l.startswith("#EXT-X-STREAM-INF"):
+            continue
+        m = re.search(r"RESOLUTION=(\d+)x(\d+)", l)
+        url = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if not m or not url.startswith("http"):
+            continue
+        h = int(m.group(2))
+        if h > cap:
+            continue
+        codecs = re.search(r'CODECS="([^"]*)"', l)
+        avc = 1 if (codecs and codecs.group(1).startswith("avc1")) else 0
+        score = (avc, h)   # prefer H.264, then the tallest rendition within cap
+        if best is None or score > best[0]:
+            best = (score, url)
+    if not best:
+        return None
+    return (best[1], kind == "live")
+
+
 def _resolve(src):
-    """(stream_url, live) for a source URL via yt-dlp --print is_live/urls."""
+    """(stream_url, live): direct GQL+usher first, yt-dlp as the fallback."""
+    try:
+        r = _direct_resolve(src, _load_quality())
+        if r:
+            _log("resolve direct %s" % ("live" if r[1] else "vod"))
+            return r
+        _log("direct resolve returned nothing, yt-dlp fallback")
+    except Exception as e:
+        _log("direct resolve failed (%s), yt-dlp fallback" % e)
     p = _ytdlp(["--print", "is_live", "--print", "urls", "-f",
                 _format_for(_load_quality()), src],
                RESOLVE_TIMEOUT)
