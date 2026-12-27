@@ -29,12 +29,18 @@ channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
 
 ## Install
 
-Not packaged as a release zip yet. Copy `device/TwitchA30/` to
-`/mnt/SDCARD/App/TwitchA30/` on the A30, and for now copy `yt-dlp`,
-`bin/ytcedar` and `lib/` from the a30-youtube app directory
-(`/mnt/SDCARD/App/YouTubeA30/`). The `ytcedar` binary must be the build with
-the 32-byte stage alignment fix (sha256 `4211eff7…`; see `HANDOFF.md`) or
-640x480 streams crash on the first frame. Launch the app from the Spruce Apps menu.
+Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
+
+1. Download the latest zip from
+   [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
+   (`TwitchA30-Spruce470-v1.0.zip`).
+2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
+3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
+
+The zip is self-contained (yt-dlp, `bin/ytcedar`, `lib/` included); the
+`ytcedar` binary is the build with the 32-byte stage alignment fix and both
+stall detectors (sha256 `96bca74d…`; see `HANDOFF.md`). Launch the app from
+the Spruce Apps menu.
 
 ## channels.txt
 
