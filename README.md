@@ -8,9 +8,9 @@ decodes on **Cedar VE hardware H.264** (`ytcedar`, from
 audio and direct `/dev/fb0` rotation. Twitch serves H.264/AAC and the device
 plays it as-is, straight from the live edge.
 
-**Status: working (live + VOD verified on an A30, 2026-12-26).** Live:
-channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
-`https://www.twitch.tv/videos/314678923` opened and played. Full log in
+**Status: working** (verified on an A30, 2026-12-26): live + VOD playback,
+channel search with thumbnails, home-list quality picker (160p / 360p / 480p,
+default 360p) and automatic recovery across Twitch live ad breaks. Full log in
 `HANDOFF.md`.
 
 ## Controls
@@ -34,7 +34,7 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 
 1. Download the latest zip from
    [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
-   (`TwitchA30-Spruce470-v1.0.zip`).
+   (`TwitchA30-Spruce470-v1.2.zip`).
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 

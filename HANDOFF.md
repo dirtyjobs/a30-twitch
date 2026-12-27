@@ -64,9 +64,11 @@ sources, 1280x720@30 otherwise; the top entry is the source rendition
 
 `yt-dlp`'s `best` sorts resolution before fps, so a 480p cap meant 30 fps on
 every 60 fps channel (saltybet only escaped because its 60 fps layer is
-640x480). The format selector is `best[height<=360][vcodec^=avc1]` (his pick:
-360p; 720p60 was tried and dropped). There is no 60 fps transcode below 720p
-on Twitch: 160p/360p/480p are 30 fps; only 720p60 and the source carry 60.
+640x480). The home `Quality:` row now picks the height — 160p / 360p / 480p,
+saved in `quality.txt`, default 360p — and the format is
+`best[height<=N][vcodec^=avc1]/best[height<=N]/best`. 720p60 was tried and
+dropped (no 60 fps transcode below 720p on Twitch: 160p/360p/480p are 30 fps;
+only 720p60 and the source carry 60).
 
 Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 
@@ -76,12 +78,14 @@ Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 | 720p60 1280x720 | 64% | 16% |
 | 1080p60 1920x1080 | opens and plays; sample interrupted | |
 
-## Release (v1.0)
+## Release
 
-`TwitchA30-Spruce470-v1.0.zip` on GitHub Releases: self-contained (App/TwitchA30
-with `yt-dlp`, `bin/ytcedar` sha `96bca74d…`, `lib/`), built from the YouTube
-v1.10 zip (same binaries) with this repo's `device/TwitchA30/` files and
-README at the root. Extract to SD root, reboot, launch Twitch from Apps.
+Latest: `TwitchA30-Spruce470-v1.2.zip` on GitHub Releases (v1.0 first release,
+v1.1 added the quality picker, v1.2 the config wording). Self-contained
+(App/TwitchA30 with `yt-dlp`, `bin/ytcedar` sha `96bca74d…`, `lib/`), built
+from the YouTube zip (same binaries) with this repo's `device/TwitchA30/`
+files and README at the root. Extract to SD root, reboot, launch Twitch from
+Apps.
 
 ## App layout & contract
 
@@ -102,7 +106,8 @@ Files in `device/TwitchA30/`:
   `broadcastSettings.title`, `stream.game.name`; live channels only); thumb
   `https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-320x180.jpg`
   (200 on device, ~15 KB)
-- `yt-dlp`, `bin/ytcedar`, `lib/` — copied from the YouTubeA30 install for now
+- `yt-dlp`, `bin/ytcedar` (sha `96bca74d…`), `lib/` — shipped in the release
+  zip; same binaries as the YouTube app's
 
 `/tmp/tw_play.txt` — written by the app, read by `player.py`, 4 lines:
 
@@ -123,8 +128,9 @@ aligned on armhf. saltybet's 640x480 rendition landed at `...008`; lofigirl's
 852x480 happened to be 16-aligned, which is why the first tests passed.
 Fix: `posix_memalign(..., 32, ...)` for `stage` in
 `a30-youtube/ytcedar/display_a30.c` (commit 3343e1a there); rebuilt ytcedar
-sha256 `4211eff7308bea7ed961d69b2cf6653b2c82ac9540419998d3e9ff0a1525852f`,
-installed into both `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
+sha256 `4211eff7…` (later rebuilt again for the stall detectors — current
+sha `96bca74d…`, see below), installed into both
+`/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
 `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. Re-tested: saltybet TS and a
 lofigirl TS both played clean (rc=0) and saltybet played through `play.sh`
 with audio open.
@@ -132,10 +138,12 @@ with audio open.
 ## Ad-break video stall → auto-restart (2026-12-26)
 
 During a Twitch ad break the stream's H.264 parameters change (the ad slate has
-a different resolution); after the break Cedar stopped consuming packets —
-`ytcedar.log` showed `cedar: stream buffer full` every ~5 ms forever while
-audio kept playing, so the picture froze on the last frame (screen "paused"
-while the ad jingle and then the channel's audio played).
+a different resolution) inside one continuous TS; the Cedar decoder can then
+stop producing video — the picture freezes on the last channel frame while the
+audio thread keeps playing (the ad jingle, then the channel). Two flavours
+were seen: the VE's input buffer filling (`cedar_send` fails forever) and a
+silent stall (packets accepted, no frames — up to ~43 s before the buffer
+filled). Both are detected in ~1-2 s now and the app restarts the stream.
 
 Two changes:
 
@@ -165,9 +173,9 @@ Measured ad breaks (all on saltybet, 360p → 480x360, slate 256x144):
   slate. With the no-frames watchdog the 19:24 break end took ~2 s:
   `no video frames for 60 packets` at 61.18 s → restart (6) → channel 480x360.
 
-_2026-12-26. Question: can Twitch play on the Miyoo A30 with **zero transcoding**
-(anywhere)? Answer: **yes — verified end-to-end on the device.** No server, no
-re-encode, no new decode path needed._
+_2026-12-26. Question: can Twitch play on the Miyoo A30 as-is? Answer: **yes —
+verified end-to-end on the device** (HLS straight into the existing ytcedar
+pipe)._
 
 ## What we found
 
@@ -199,7 +207,7 @@ default ladder → nothing the Cedar can't hardware-decode, nothing to transcode
 - `LD_LIBRARY_PATH` discipline: never expose `/mnt/SDCARD/stream/libs` to
   yt-dlp/ffmpeg (libresolv shadowing).
 
-## Proposal: ~30-line wrapper, no new machinery
+## Original plan (built as described; kept for history)
 
 Mirror the YouTube app's shape:
 
@@ -225,9 +233,8 @@ UI polish, which is copy-paste from `youtube_a30.py`.
   (libavcodec 3.2 soft-decode) may not have the decoder. Mitigation: pick an
   AAC rendition explicitly, or verify against a known-Opus channel before
   shipping. Not seen in the test VOD.
-- **Live vs VOD URL handling** in yt-dlp: both work with `-g`; live needs
-  `--live-params`-free plain resolve. Confirm on-device with a real live
-  channel (test used a VOD).
+- **Live vs VOD URL handling**: RESOLVED — confirmed on-device: both resolve
+  with `--print is_live --print urls` (live True + m3u8, VOD False + url).
 - **Sub-only / auth streams**: out of scope (cookies); public streams only.
 - **Twitch ToS**: personal playback of public streams — same category as
   watching in a browser; no redistribution involved.

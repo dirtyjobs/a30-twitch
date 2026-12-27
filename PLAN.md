@@ -94,3 +94,10 @@ answers 200).
       before; B returns to the home list; played login goes to `recent.txt`
 - [x] 6.4 install on the A30 and confirm the search path; docs updated.
 
+## Phase 7 — home-list quality picker (160p / 360p / 480p)
+
+- [x] 7.1 `twitch_a30.py`: `Quality:` row → 160p / 360p / 480p picker saved to
+      `quality.txt` (default 360); `_resolve` builds `best[height<=N]`
+- [x] 7.2 `player.py`: re-resolve reads the same `quality.txt`
+- [x] 7.3 installed on the A30, shipped in release v1.1 (config wording v1.2).
+
