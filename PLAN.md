@@ -1,5 +1,9 @@
 # Build plan — Twitch for the Miyoo A30
 
+> Historical: the original build plan from 2026-12-26, kept for reference. The
+> app is built and released (see README/HANDOFF for the current state); the
+> phase checkboxes below were not kept up to date.
+
 Goal: a Spruce 4.7.0 app at `/mnt/SDCARD/App/TwitchA30` that plays Twitch live
 streams and VODs at <=480p H.264 via the existing Cedar VE pipeline
 (`ffmpeg -i <m3u8> -c copy -f mpegts - | ytcedar`). Base: `a30-youtube`'s app.

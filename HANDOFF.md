@@ -80,12 +80,17 @@ Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 
 ## Release
 
-Latest: `TwitchA30-Spruce470-v1.2.zip` on GitHub Releases (v1.0 first release,
-v1.1 added the quality picker, v1.2 the config wording). Self-contained
-(App/TwitchA30 with `yt-dlp`, `bin/ytcedar` sha `96bca74d…`, `lib/`), built
-from the YouTube zip (same binaries) with this repo's `device/TwitchA30/`
-files and README at the root. Extract to SD root, reboot, launch Twitch from
-Apps.
+Latest: `TwitchA30-Spruce470-v1.14.zip` on GitHub Releases (v1.0 first
+release, v1.1 quality picker, v1.2 config wording, v1.3 the 2026-12-27
+ytcedar draw path + VOD stall restart; v1.4–v1.5 direct resolve + readable
+resolve errors; v1.6–v1.7 game search and paging; v1.8 clearer home labels;
+v1.9 SELECT delete; v1.10 grid row layout; v1.11 `Saved:`/`Recent:` headers;
+v1.12 `Recent games:`; v1.13 `Recent channels:` heading; v1.14 new
+`bin/ytcedar` with the valid picture rectangle — full list on the Releases
+page). Self-contained (App/TwitchA30 with `yt-dlp`, `bin/ytcedar` sha
+`8f0e09e2…`, `lib/`), built from the YouTube zip (same binaries) with this
+repo's `device/TwitchA30/` files and README at the root. Extract to SD root,
+reboot, launch Twitch from Apps.
 
 ## App layout & contract
 
@@ -96,7 +101,8 @@ Files in `device/TwitchA30/`:
 - `resume_ui.py` — back-to-app helper (presses A on PyUI's Apps menu)
 - `play.sh` — starts the player from `/tmp/tw_play.txt`
 - `config.json`, `channels.txt`, `icon.png`, `buffering.raw`
-- `recent.txt` — created at runtime (recent channels)
+- `recent.txt` — created at runtime (recent channels, 5)
+- `recent_games.txt` — created at runtime (recent game search terms, 5)
 - `thumbs/` — created at runtime (cached channel previews)
 - `quality.txt` — created at runtime (chosen stream height: 160, 360 or 480;
   default 360; read by `twitch_a30.py` on resolve and `player.py` on re-resolve)
@@ -106,7 +112,7 @@ Files in `device/TwitchA30/`:
   `broadcastSettings.title`, `stream.game.name`; live channels only); thumb
   `https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-320x180.jpg`
   (200 on device, ~15 KB)
-- `yt-dlp`, `bin/ytcedar` (sha `96bca74d…`), `lib/` — shipped in the release
+- `yt-dlp`, `bin/ytcedar` (sha `8f0e09e2…`), `lib/` — shipped in the release
   zip; same binaries as the YouTube app's
 
 `/tmp/tw_play.txt` — written by the app, read by `player.py`, 4 lines:
@@ -128,8 +134,8 @@ aligned on armhf. saltybet's 640x480 rendition landed at `...008`; lofigirl's
 852x480 happened to be 16-aligned, which is why the first tests passed.
 Fix: `posix_memalign(..., 32, ...)` for `stage` in
 `a30-youtube/ytcedar/display_a30.c` (commit 3343e1a there); rebuilt ytcedar
-sha256 `4211eff7…` (later rebuilt again for the stall detectors — current
-sha `96bca74d…`, see below), installed into both
+sha256 `4211eff7…` (later rebuilt for the stall detectors — `96bca74d…` — and
+again 2026-12-27; current sha `8f0e09e2…`, see below), installed into both
 `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
 `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. Re-tested: saltybet TS and a
 lofigirl TS both played clean (rc=0) and saltybet played through `play.sh`
@@ -157,7 +163,9 @@ Two changes:
      sends fine, until the 8 MB input buffer filled at 19:22:14 (~43 s later)
      and only then did detector 1 fire. Now 60 packets without a picture
      (~2 s; nothing counted while SIGSTOPped, so pause is safe) exit 4.
-  Current binary sha256 `96bca74d06db94d6710dd52905c95f80aaf3cd796302deddbd0cda5076824ccb`,
+  The binary that added these detectors was sha256
+  `96bca74d06db94d6710dd52905c95f80aaf3cd796302deddbd0cda5076824ccb` (superseded
+  2026-12-27; current sha256 `8f0e09e2…`, see "160p smeared right edge fix"),
   installed in both `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
   `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`.
 - `player.py`: when ytcedar exits while `live` and the user has not quit, it
