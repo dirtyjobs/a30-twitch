@@ -478,15 +478,21 @@ def _search_games(term):
     return out
 
 
-def _game_streams(name):
-    """Top live streams of a game: rows for the channel grid."""
-    q = ('{ game(name: %s) { streams(first: %d, options: {sort: VIEWER_COUNT}) '
-         '{ edges { node { title viewersCount broadcaster { login displayName } } } } } }'
-         % (json.dumps(name), RESULTS))
+STREAM_PAGE = 30
+
+
+def _game_streams(name, after=None, first=STREAM_PAGE):
+    """Live streams of a game, sorted by viewers: {"rows": [...], "cursor": next}
+    (cursor is None on the last page; pass it back as `after` for the next)."""
+    after_arg = (", after: %s" % json.dumps(after)) if after else ""
+    q = ('{ game(name: %s) { streams(first: %d%s, options: {sort: VIEWER_COUNT}) '
+         '{ pageInfo { hasNextPage endCursor } '
+         'edges { node { title viewersCount broadcaster { login displayName } } } } } }'
+         % (json.dumps(name), first, after_arg))
     game = (_gql_curl(q).get("data") or {}).get("game") or {}
-    edges = ((game.get("streams") or {}).get("edges")) or []
+    streams = game.get("streams") or {}
     out = []
-    for e in edges:
+    for e in (streams.get("edges") or []):
         n = (e or {}).get("node") or {}
         bc = n.get("broadcaster") or {}
         login = bc.get("login")
@@ -496,7 +502,9 @@ def _game_streams(name):
                     "title": n.get("title") or login,
                     "channel": bc.get("displayName") or login,
                     "duration": _viewers_label(n.get("viewersCount"))})
-    return out
+    pinfo = streams.get("pageInfo") or {}
+    cursor = pinfo.get("endCursor") if pinfo.get("hasNextPage") else None
+    return {"rows": out, "cursor": cursor}
 
 
 def _normalize(term):
@@ -736,11 +744,17 @@ def _quality_flow(ui):
         top_idx = ui.scroll(sel, top_idx)
 
 
-def _results_flow(ui, thumbs, results, title):
-    """Channel thumbnail grid: A plays the selected channel, B returns."""
+def _results_flow(ui, thumbs, results, title, more=None):
+    """Channel thumbnail grid: A plays the selected channel, B returns.
+
+    With `more` (a callback returning (rows, has_next)) a trailing
+    ">> More results (page N)" row loads the next page and appends it."""
     sel, top_idx = 0, 0
+    page = 2
+    has_more = more is not None
     state = None
     while True:
+        shown = results + ([{"page": page}] if has_more else [])
         top_idx = ui.scroll(sel, top_idx, ui.rows_visible)
         need = []
         last = min(len(results), top_idx + ui.rows_visible + 2)
@@ -749,10 +763,13 @@ def _results_flow(ui, thumbs, results, title):
             if login:
                 need.append(login)
                 thumbs.want(login)
-        snapshot = (sel, top_idx, len(results), tuple(thumbs.has(v) for v in need))
+        snapshot = (sel, top_idx, len(shown), has_more,
+                    tuple(thumbs.has(v) for v in need))
         if snapshot != state:
-            ui.grid_screen(title, results, sel, top_idx,
-                           footer="A: play   B: back", thumbs=thumbs)
+            ui.grid_screen(title, shown, sel, top_idx,
+                           footer=("A: play / more   B: back" if has_more
+                                   else "A: play   B: back"),
+                           thumbs=thumbs)
             state = snapshot
         if not Controller.get_input():
             time.sleep(0.04)
@@ -765,17 +782,38 @@ def _results_flow(ui, thumbs, results, title):
                 pass
             return
         elif inp == ControllerInput.DPAD_UP:
-            sel = len(results) - 1 if sel <= 0 else sel - 1
+            sel = len(shown) - 1 if sel <= 0 else sel - 1
         elif inp == ControllerInput.DPAD_DOWN:
-            sel = 0 if sel >= len(results) - 1 else sel + 1
+            sel = 0 if sel >= len(shown) - 1 else sel + 1
         elif inp == ControllerInput.A:
-            item = results[sel]
-            title = item["title"]
+            item = shown[sel]
+            if not item.get("id"):
+                # the ">> More results" row: fetch and append the next page
+                ui.message("Twitch", "Loading more...", "")
+                try:
+                    res = _busy(ui, "Twitch", "Loading more", "", more)
+                except Exception as e:
+                    _log("more failed: %s" % e)
+                    has_more = False
+                    state = None
+                    continue
+                new_rows, has_more = res if res else ([], False)
+                if new_rows:
+                    have = {x.get("id") for x in results}
+                    new_rows = [x for x in new_rows if x.get("id") and x.get("id") not in have]
+                if new_rows:
+                    sel = len(results)
+                    results.extend(new_rows)
+                    page += 1
+                    _log("more: +%d rows (page %d)" % (len(new_rows), page - 1))
+                state = None
+                continue
+            name = item["title"]
             url = "https://www.twitch.tv/" + item["id"]
-            ui.message("Twitch", "Resolving...", ui.cut(title))
+            ui.message("Twitch", "Resolving...", ui.cut(name))
             _log("resolve %s" % url)
             try:
-                stream_url, live = _busy(ui, "Twitch", "Resolving", ui.cut(title),
+                stream_url, live = _busy(ui, "Twitch", "Resolving", ui.cut(name),
                                          lambda: _resolve(url))
             except Exception as e:
                 _log("resolve failed: %s" % e)
@@ -783,8 +821,8 @@ def _results_flow(ui, thumbs, results, title):
                 time.sleep(3)
                 continue
             _save_recent(item["id"])
-            _hand_off(title, stream_url, live, url)
-            ui.message("Twitch", "Opening...", ui.cut(title))
+            _hand_off(name, stream_url, live, url)
+            ui.message("Twitch", "Opening...", ui.cut(name))
             time.sleep(0.4)
             _exit_pyui()
 
@@ -843,18 +881,27 @@ def _games_flow(ui, thumbs, term):
             ui.message("Twitch", "Loading streams...", ui.cut(g["display"]))
             _log("game streams %r" % g["name"])
             try:
-                streams = _busy(ui, "Twitch", "Loading streams", ui.cut(g["display"]),
-                                lambda: _game_streams(g["name"]))
+                res = _busy(ui, "Twitch", "Loading streams", ui.cut(g["display"]),
+                            lambda: _game_streams(g["name"]))
             except Exception as e:
                 _log("game streams failed: %s" % e)
                 ui.message("Twitch", "Failed", ui.cut(str(e)))
                 time.sleep(2.5)
                 continue
-            if not streams:
+            rows = (res or {}).get("rows") or []
+            if not rows:
                 ui.message("Twitch", "No live streams", ui.cut(g["display"]))
                 time.sleep(2.5)
                 continue
-            _results_flow(ui, thumbs, streams, ui.cut(g["display"] + ": live"))
+            st8 = {"cursor": (res or {}).get("cursor")}
+
+            def _more(name=g["name"], st=st8):
+                nxt = _game_streams(name, st["cursor"])
+                st["cursor"] = nxt["cursor"]
+                return nxt["rows"], nxt["cursor"] is not None
+
+            _results_flow(ui, thumbs, rows, ui.cut(g["display"] + ": live"),
+                          more=(_more if st8["cursor"] else None))
         top_idx = ui.scroll(sel, top_idx)
 
 

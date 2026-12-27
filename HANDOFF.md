@@ -249,6 +249,22 @@ pipe)._
 - Home row order is now: 0 Search channels…, 1 Search games…, 2 Enter
   channel or VOD URL…, 3 Quality: …, 4+ channels + recents.
 
+## More streams: paging (2026-12-27)
+
+- Game streams are fetched 30 at a time (`first: 30`, `sort: VIEWER_COUNT`)
+  with `pageInfo { hasNextPage endCursor }`; `_game_streams(name, after)`
+  returns `{"rows", "cursor"}`. The grid gets a trailing
+  `>> More results (page N)` sentinel row (item without `id` — `grid_screen`
+  already drew that) when a cursor exists; A on it calls the `more` callback
+  in the busy screen, appends the new rows (logins already listed are
+  dropped — viewer sorting shifts between pages, 11 dupes over 6 pages in the
+  probe) and moves the selection to the first new row. B backs out as before.
+- Probe: Fortnite pages 1-6 = 28/29/29/30/30/30 rows, 0.4-0.55 s each, 165
+  unique broadcasters; Chess page 1 = 30 rows, more=True.
+- Twitch's `searchFor` (channel search and game-name search) returns only
+  ~10 items per query and has no cursor — those lists stay capped at what the
+  endpoint gives; only the per-game stream list can page.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin
