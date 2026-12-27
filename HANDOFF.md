@@ -274,6 +274,18 @@ pipe)._
   "Search games", "Channel name or VOD link". Result grid header is
   "Live channels: <term>"; an empty search says "No live channels".
 
+## Delete entries with SELECT (2026-12-27)
+
+- Home list: SELECT on a row below the 4 fixed rows deletes that entry —
+  `_remove_entry(name)` drops the name (case-insensitive) from channels.txt
+  and recent.txt, keeping `#` comment lines, rewrites via a tmp file +
+  os.replace, and the list is rebuilt (`_home_rows()`) with the selection
+  clamped. Log line `delete '<name>'`. Footer now says
+  `A: play   SELECT: del   B: exit`.
+- Checked with temp files: remove from recent only, from both when listed in
+  both, case-insensitive match, missing name -> False, last entry removed
+  leaves the file empty (no stray blank line), comment header preserved.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

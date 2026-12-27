@@ -508,6 +508,64 @@ def _game_streams(name, after=None, first=STREAM_PAGE):
     return {"rows": out, "cursor": cursor}
 
 
+HOME_ROWS = 4          # Search live channels / Search games / Play link / Quality
+HOME_FOOTER = "A: play   SELECT: del   B: exit"
+
+
+def _home_rows():
+    """Home list: the 4 fixed rows + channels.txt + recents, deduped."""
+    rows = (["Search live channels...", "Search games...",
+             "Play channel or VOD link...",
+             "Quality: " + _quality_label(_load_quality())]
+            + _load_channels() + _load_recent())
+    seen = set()
+    uniq = []
+    for r in rows:
+        key = r.lower()
+        if key not in seen:
+            seen.add(key)
+            uniq.append(r)
+    return uniq
+
+
+def _remove_entry(name):
+    """Drop an entry (case-insensitive) from channels.txt and recent.txt
+    (comment lines in channels.txt are kept). True if anything was removed."""
+    key = (name or "").strip().lower()
+    if not key:
+        return False
+    removed = False
+    for path, keep_comments in ((CHANNELS_FILE, True), (RECENT_FILE, False)):
+        try:
+            with open(path) as f:
+                lines = [l.rstrip("\n") for l in f]
+        except OSError:
+            continue
+        out = []
+        hit = False
+        for l in lines:
+            s = l.strip()
+            if keep_comments and s.startswith("#"):
+                out.append(l)
+                continue
+            if not s:
+                continue
+            if s.lower() == key:
+                hit = True
+                continue
+            out.append(l)
+        if hit:
+            removed = True
+            try:
+                tmp = path + ".tmp"
+                with open(tmp, "w") as f:
+                    f.write("\n".join(out) + ("\n" if out else ""))
+                os.replace(tmp, path)
+            except OSError as e:
+                _log("delete write failed: %s" % e)
+    return removed
+
+
 def _normalize(term):
     """Normalize a channel name/handle/VOD path to a Twitch URL."""
     s = (term or "").strip()
@@ -916,22 +974,11 @@ def run(**kwargs):
     ui = _Ui()
     thumbs = _Thumbs()
     while True:
-        rows = (["Search live channels...", "Search games...",
-                 "Play channel or VOD link...",
-                 "Quality: " + _quality_label(_load_quality())]
-                + _load_channels() + _load_recent())
-        seen = set()
-        uniq = []
-        for r in rows:
-            key = r.lower()
-            if key not in seen:
-                seen.add(key)
-                uniq.append(r)
-        rows = uniq
+        rows = _home_rows()
         sel, top_idx = 0, 0
         mode, text = None, None
         while True:
-            ui.list_screen("Twitch", rows, sel, top_idx, footer="A: play   B: exit")
+            ui.list_screen("Twitch", rows, sel, top_idx, footer=HOME_FOOTER)
             if not Controller.get_input():
                 time.sleep(0.03)
                 continue
@@ -943,6 +990,19 @@ def run(**kwargs):
                 sel = len(rows) - 1 if sel <= 0 else sel - 1
             elif inp == ControllerInput.DPAD_DOWN:
                 sel = 0 if sel >= len(rows) - 1 else sel + 1
+            elif inp == ControllerInput.SELECT:
+                # delete a saved channel / recent entry from the list
+                if sel >= HOME_ROWS:
+                    name = rows[sel]
+                    if _remove_entry(name):
+                        _log("delete %r" % name)
+                        rows = _home_rows()
+                        if sel >= len(rows):
+                            sel = len(rows) - 1
+                        top_idx = ui.scroll(sel, top_idx)
+                        ui.list_screen("Twitch", rows, sel, top_idx,
+                                       footer=HOME_FOOTER)
+                        time.sleep(0.15)
             elif inp == ControllerInput.A:
                 if sel == 0:
                     mode = "search"
