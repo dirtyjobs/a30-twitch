@@ -40,7 +40,7 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 
 1. Download the latest zip from
    [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
-   (`TwitchA30-Spruce470-v1.14.zip`).
+   (`TwitchA30-Spruce470-v1.15.zip`).
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 

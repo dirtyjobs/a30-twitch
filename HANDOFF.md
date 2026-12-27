@@ -80,7 +80,8 @@ Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 
 ## Release
 
-Latest: `TwitchA30-Spruce470-v1.14.zip` on GitHub Releases (v1.0 first
+Latest: `TwitchA30-Spruce470-v1.15.zip` on GitHub Releases (v1.15 is a docs
+refresh; v1.0 first
 release, v1.1 quality picker, v1.2 config wording, v1.3 the 2026-12-27
 ytcedar draw path + VOD stall restart; v1.4–v1.5 direct resolve + readable
 resolve errors; v1.6–v1.7 game search and paging; v1.8 clearer home labels;
