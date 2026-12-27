@@ -130,28 +130,31 @@ while the ad jingle and then the channel's audio played).
 
 Two changes:
 
-- `ytcedar` (a30-youtube 504f69c + follow-up): consecutive `cedar_send`
-  failures log `ytcedar: video stalled, requesting restart` and exit **4**
-  instead of looping; the per-packet `stream buffer full` log was dropped.
-  Packets arrive at stream rate (33 ms at 30 fps), so the first cut (200
-  failures) took ~7 s to fire — measured in the 19:04 ad break: first failure
-  474.5 s, stall exit 481.4 s. Now it also fires after 0.8 s once 10 failures
-  accumulate. sha256 `41a7f7f94bee256a0128487624519465372cfd921cd49ef365a1a87760e6b86a`,
+- `ytcedar` (a30-youtube 504f69c + follow-ups) has **two** stall detectors,
+  both exit **4** with `ytcedar: ... requesting restart`:
+  1. **input buffer full** — consecutive `cedar_send` failures (buffer full).
+     Fires after 10 failures spanning 0.8 s (200 failures alone was ~7 s —
+     packets arrive at frame rate, 33 ms at 30 fps).
+  2. **silent stall** — the VE accepts packets but decodes no frames. The
+     19:21 ad break showed this variant: picture froze at 19:21:31, CPU 6%,
+     sends fine, until the 8 MB input buffer filled at 19:22:14 (~43 s later)
+     and only then did detector 1 fire. Now 60 packets without a picture
+     (~2 s; nothing counted while SIGSTOPped, so pause is safe) exit 4.
+  Current binary sha256 `96bca74d06db94d6710dd52905c95f80aaf3cd796302deddbd0cda5076824ccb`,
   installed in both `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
-  `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. The 19:04/19:07 ad break proved
-  the whole loop end to end: stall at break start → restart (1) → decoder
-  opens on the 256x144 ad slate → stall again at break end → restart (2) →
-  channel 480x360 back.
+  `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`.
 - `player.py`: when ytcedar exits while `live` and the user has not quit, it
   shows the buffering frame and restarts the pipeline at the live edge
   (re-resolving the URL if the first restart fails, up to 30 times);
   log line `live: restarting playback (N)`.
 
-Verified on the A30 by killing ytcedar mid-playback: `ytcedar ended rc=-9` →
-`live: restarting playback (1)` → new `play from 0s` and audio back. (A
-synthetic resolution-change TS does not wedge Cedar by itself — the real
-trigger is the live HLS discontinuity — so the stall exit-4 path itself was
-not reproduced offline.)
+Measured ad breaks (all on saltybet, 360p → 480x360, slate 256x144):
+
+- 19:04: detector 1 at 6.9 s → restart → slate; 19:07 break end → restart (2)
+  → channel back.
+- 19:21: silent stall, 43 s freeze before detector 1 could fire → restart →
+  slate. With the no-frames watchdog the 19:24 break end took ~2 s:
+  `no video frames for 60 packets` at 61.18 s → restart (6) → channel 480x360.
 
 _2026-12-26. Question: can Twitch play on the Miyoo A30 with **zero transcoding**
 (anywhere)? Answer: **yes — verified end-to-end on the device.** No server, no
