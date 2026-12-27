@@ -216,6 +216,23 @@ pipe)._
 - UI log line: `resolve direct live` / `direct resolve returned nothing,
   yt-dlp fallback` / `direct resolve failed (...), yt-dlp fallback`.
 
+## Readable resolve errors (2026-12-27)
+
+- On-screen "Could not resolve" used to print the raw tail of yt-dlp stderr —
+  the first line was `Deprecated Feature: Support for Python version 3.10...`
+  and the real reason was cut off (happened on an offline channel, `jeepy`).
+- `_direct_resolve` now treats Twitch's own answers as final:
+  GQL `streamPlaybackAccessToken`/`videoPlaybackAccessToken` null → "Channel
+  is not live right now." / "That VOD is not available."; usher returning
+  `[{"error":"Can not find channel"}]` (404, offline channel) → same message.
+  No 20 s yt-dlp fallback for a plain offline channel.
+- `_ytdlp_error()` cleans the fallback text: drops the deprecation line,
+  maps "is not currently live" / "does not exist" to the same short messages,
+  strips `ERROR:`, caps at 90 chars.
+- Device check: `jeepy` 0.56 s → "Channel is not live right now."; live
+  `lofigirl` 0.58 s; expired VOD 0.35 s → "That VOD is not available.";
+  unknown channel 0.33 s.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

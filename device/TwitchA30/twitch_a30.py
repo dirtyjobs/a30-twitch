@@ -502,6 +502,10 @@ def _gql_curl(query, timeout=20):
     return json.loads(p.stdout or "{}")
 
 
+class _Offline(Exception):
+    """Channel offline / VOD gone: a definite answer, no yt-dlp needed."""
+
+
 def _direct_resolve(src, cap):
     """(url, live) via GQL playback token + usher master playlist, or None."""
     tgt = _twitch_target(src)
@@ -512,16 +516,22 @@ def _direct_resolve(src, cap):
         q = ('{streamPlaybackAccessToken(channelName: %s, params: {platform: "web", '
              'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
              % json.dumps(ident))
-        tok = (_gql_curl(q).get("data") or {}).get("streamPlaybackAccessToken") or {}
-        path = "api/channel/hls"
+        method, path = "streamPlaybackAccessToken", "api/channel/hls"
     else:
         q = ('{videoPlaybackAccessToken(id: %s, params: {platform: "web", '
              'playerBackend: "mediaplayer", playerType: "site"}) {value signature}}'
              % json.dumps(ident))
-        tok = (_gql_curl(q).get("data") or {}).get("videoPlaybackAccessToken") or {}
-        path = "vod"
+        method, path = "videoPlaybackAccessToken", "vod"
+    resp = _gql_curl(q)
+    data = resp.get("data") or {}
+    tok = data.get(method) or {}
     val, sig = tok.get("value"), tok.get("signature")
     if not val or not sig:
+        if "data" in resp and not resp.get("errors"):
+            # GQL answered cleanly with a null token: the channel is offline
+            # (or the VOD is gone). No point starting yt-dlp for that.
+            raise _Offline("Channel is not live right now." if kind == "live"
+                           else "That VOD is not available.")
         return None
     qs = urllib.parse.urlencode({
         "allow_source": "true", "allow_audio_only": "true", "allow_spectre": "true",
@@ -531,7 +541,15 @@ def _direct_resolve(src, cap):
     p = subprocess.run([CURL, "-s", "--max-time", "20",
                         "%s/%s/%s.m3u8?%s" % (USHER, path, ident, qs)],
                        capture_output=True, text=True, timeout=30, env=_env())
-    lines = (p.stdout or "").splitlines()
+    body = p.stdout or ""
+    if "#EXT-X-STREAM-INF" not in body:
+        # usher answers an offline channel / missing VOD with a JSON error
+        # ("Can not find channel", 404) instead of a master playlist.
+        if '"error"' in body:
+            raise _Offline("Channel is not live right now." if kind == "live"
+                           else "That VOD is not available.")
+        return None
+    lines = body.splitlines()
     best = None
     for i, l in enumerate(lines):
         if not l.startswith("#EXT-X-STREAM-INF"):
@@ -553,6 +571,21 @@ def _direct_resolve(src, cap):
     return (best[1], kind == "live")
 
 
+def _ytdlp_error(p):
+    """Readable one-liner from a failed yt-dlp run (the deprecation warning
+    and the long wiki URLs are not something to show on a handheld)."""
+    err = (p.stderr or "").strip()
+    lines = [l.strip() for l in err.splitlines()
+             if l.strip() and "Deprecated Feature" not in l]
+    if any("is not currently live" in l for l in lines):
+        return "Channel is not live right now."
+    if any("does not exist" in l for l in lines):
+        return "That VOD is not available."
+    last = lines[-1] if lines else ""
+    last = re.sub(r"^ERROR:\s*", "", last)
+    return last[:90] or ("yt-dlp rc=%s" % p.returncode)
+
+
 def _resolve(src):
     """(stream_url, live): direct GQL+usher first, yt-dlp as the fallback."""
     try:
@@ -561,6 +594,9 @@ def _resolve(src):
             _log("resolve direct %s" % ("live" if r[1] else "vod"))
             return r
         _log("direct resolve returned nothing, yt-dlp fallback")
+    except _Offline as e:
+        _log("resolve: %s" % e)
+        raise RuntimeError(str(e))
     except Exception as e:
         _log("direct resolve failed (%s), yt-dlp fallback" % e)
     p = _ytdlp(["--print", "is_live", "--print", "urls", "-f",
@@ -574,7 +610,7 @@ def _resolve(src):
             url = l
             break
     if not url:
-        raise RuntimeError("yt-dlp rc=%s %s" % (p.returncode, (p.stderr or "").strip()[-200:]))
+        raise RuntimeError(_ytdlp_error(p))
     return url, live
 
 
