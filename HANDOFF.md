@@ -331,6 +331,16 @@ pipe)._
   channels:` section now that `Recent games:` sits under it). Same HDR
   marker, nothing else changed. Release v1.13.
 
+## 160p smeared right edge fix (2026-12-27)
+
+- Twitch 160p (284x160) right edge smeared, YouTube 240p (426x240) solid
+  green line: shared ytcedar bug, the VE pads pictures to macroblocks (284 ->
+  288x160, 426 -> 448x256) with the real size in `nRightOffset`/
+  `nBottomOffset` and green padding. Fixed in a30-youtube's
+  `ytcedar/video_cedar.c` (`cedar_convert` presents the valid rect only).
+  New `bin/ytcedar` sha256 `8f0e09e2…` (md5 bf052c3f…) in this zip; old one
+  kept on the device as `/mnt/SDCARD/.bench/ytcedar.prev`.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin
