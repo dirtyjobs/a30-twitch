@@ -313,6 +313,18 @@ pipe)._
   After a delete, if the selection would land on a header it steps to the
   next entry (or back).
 
+## Recent game searches (2026-12-27)
+
+- New `recent_games.txt` (5 newest-first): `_games_flow` saves the term once
+  `_search_games` returns results. Home list gets a third dim section
+  `Recent games:` after `Saved:` / `Recent:`; `_home_rows()` now returns
+  `(rows, g_idx)` and A on a row in `g_idx` enters `_games_flow` with that
+  term (no keyboard). SELECT delete covers `recent_games.txt` too (same
+  case-insensitive match; a game term equal to a channel name removes the
+  entry from every file that has it). Checked with temp files: sections,
+  walk skipping headers, save order/limit, delete isolation, empty section
+  hides its header.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

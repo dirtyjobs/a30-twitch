@@ -44,6 +44,7 @@ APP_DIR = "/mnt/SDCARD/App/TwitchA30"
 YTDLP = APP_DIR + "/yt-dlp"
 CHANNELS_FILE = APP_DIR + "/channels.txt"
 RECENT_FILE = APP_DIR + "/recent.txt"
+GAMES_RECENT_FILE = APP_DIR + "/recent_games.txt"
 LOG_FILE = APP_DIR + "/twitch-ui.log"
 PLAY_FILE = "/tmp/tw_play.txt"
 CMD_FILE = "/tmp/cmd_to_run.sh"
@@ -118,6 +119,23 @@ def _save_recent(term):
     terms = [term] + [t for t in _load_recent() if t != term]
     try:
         with open(RECENT_FILE, "w") as f:
+            f.write("\n".join(terms[:MAX_RECENT]) + "\n")
+    except OSError:
+        pass
+
+
+def _load_recent_games():
+    try:
+        with open(GAMES_RECENT_FILE) as f:
+            return [l.strip() for l in f if l.strip()][:MAX_RECENT]
+    except OSError:
+        return []
+
+
+def _save_recent_games(term):
+    terms = [term] + [t for t in _load_recent_games() if t != term]
+    try:
+        with open(GAMES_RECENT_FILE, "w") as f:
             f.write("\n".join(terms[:MAX_RECENT]) + "\n")
     except OSError:
         pass
@@ -537,9 +555,10 @@ def _dim(color, k=0.72):
 
 
 def _home_rows():
-    """Home list: 4 fixed rows, then the 'Saved:' channels.txt entries and the
-    'Recent:' visited entries (deduped). Section headers start with HDR and
-    are skipped by navigation / not playable."""
+    """Home list: 4 fixed rows, then the 'Saved:' channels.txt entries, the
+    'Recent:' visited entries (deduped) and the 'Recent games:' game search
+    terms. Returns (rows, g_idx): g_idx maps a row index to its game term.
+    Section headers start with HDR and are skipped by navigation."""
     head = ["Search live channels...", "Search games...",
             "Play channel or VOD link...",
             "Quality: " + _quality_label(_load_quality())]
@@ -562,7 +581,14 @@ def _home_rows():
     if recent:
         rows.append(HDR + "Recent:")
         rows.extend(recent)
-    return rows
+    g_idx = {}
+    grew = _load_recent_games()
+    if grew:
+        rows.append(HDR + "Recent games:")
+        for t in grew:
+            g_idx[len(rows)] = t
+            rows.append(t)
+    return rows, g_idx
 
 
 def _step(rows, i, d):
@@ -578,13 +604,15 @@ def _step(rows, i, d):
 
 
 def _remove_entry(name):
-    """Drop an entry (case-insensitive) from channels.txt and recent.txt
-    (comment lines in channels.txt are kept). True if anything was removed."""
+    """Drop an entry (case-insensitive) from channels.txt, recent.txt and
+    recent_games.txt (comment lines in channels.txt are kept). True if
+    anything was removed."""
     key = (name or "").strip().lower()
     if not key:
         return False
     removed = False
-    for path, keep_comments in ((CHANNELS_FILE, True), (RECENT_FILE, False)):
+    for path, keep_comments in ((CHANNELS_FILE, True), (RECENT_FILE, False),
+                                (GAMES_RECENT_FILE, False)):
         try:
             with open(path) as f:
                 lines = [l.rstrip("\n") for l in f]
@@ -969,6 +997,7 @@ def _games_flow(ui, thumbs, term):
         ui.message("Twitch", "No games", ui.cut(term))
         time.sleep(2.5)
         return
+    _save_recent_games(term)
     names = [g["display"] for g in games]
     sel, top_idx = 0, 0
     while True:
@@ -1023,7 +1052,7 @@ def run(**kwargs):
     ui = _Ui()
     thumbs = _Thumbs()
     while True:
-        rows = _home_rows()
+        rows, g_idx = _home_rows()
         sel, top_idx = 0, 0
         mode, text = None, None
         while True:
@@ -1045,7 +1074,7 @@ def run(**kwargs):
                     name = rows[sel]
                     if _remove_entry(name):
                         _log("delete %r" % name)
-                        rows = _home_rows()
+                        rows, g_idx = _home_rows()
                         if sel >= len(rows):
                             sel = len(rows) - 1
                         if str(rows[sel]).startswith(HDR):
@@ -1073,6 +1102,9 @@ def run(**kwargs):
                                                          starting_text="") or "").strip()
                 elif sel == 3:
                     mode = "quality"
+                elif sel in g_idx:
+                    mode = "games"
+                    text = g_idx[sel]
                 else:
                     mode = "play"
                     text = rows[sel]

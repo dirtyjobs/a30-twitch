@@ -34,7 +34,7 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 
 1. Download the latest zip from
    [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
-   (`TwitchA30-Spruce470-v1.11.zip`).
+   (`TwitchA30-Spruce470-v1.12.zip`).
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 
@@ -54,7 +54,9 @@ Recently played channels are remembered in `recent.txt` (created at runtime).
 
 - Home list rows 0-3 are `Search live channels...`, `Search games...`,
   `Play channel or VOD link...` and `Quality: ...` (then channels.txt +
-  recents, under dim `Saved:` / `Recent:` section headers). A on the first row opens the OSK for a live-channel search; the
+  recents, under dim `Saved:` / `Recent:` / `Recent games:` section
+  headers). A on a `Recent games:` row re-runs that game search (skips the
+  keyboard). A on the first row opens the OSK for a live-channel search; the
   second row searches Twitch categories, lists the matching
   games, and A on a game shows its top live streams (viewer count + live
   preview thumbs: white title + a dimmer channel · viewers line), 30 per
