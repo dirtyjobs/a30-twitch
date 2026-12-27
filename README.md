@@ -5,8 +5,8 @@ channel name / VOD URL) that resolves the stream with `yt-dlp` on the device,
 rewraps Twitch's HLS to MPEG-TS on a pipe with Spruce's static `ffmpeg`, and
 decodes on **Cedar VE hardware H.264** (`ytcedar`, from
 [a30-youtube](https://github.com/dirtyjobs/a30-youtube)), with SDL2/ALSA
-audio and direct `/dev/fb0` rotation. No server, no transcoding — Twitch
-serves H.264/AAC and the device plays it as-is.
+audio and direct `/dev/fb0` rotation. Twitch serves H.264/AAC and the device
+plays it as-is, straight from the live edge.
 
 **Status: working (live + VOD verified on an A30, 2026-12-26).** Live:
 channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
