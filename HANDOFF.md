@@ -177,6 +177,21 @@ _2026-12-26. Question: can Twitch play on the Miyoo A30 as-is? Answer: **yes —
 verified end-to-end on the device** (HLS straight into the existing ytcedar
 pipe)._
 
+## ytcedar draw path + VOD stall restart (2026-12-27)
+
+- New `bin/ytcedar` from a30-youtube (sha256 `9dc52364…`): the
+  sws_scale → BGRA stage → compose → scalar tile-rotate chain is replaced by
+  `display_present_nv21()` — NEON NV21→BGRA, nearest scale to the video rect,
+  90° CCW rotation straight into the fb page. Late frames are discarded
+  without conversion and the MB32→NV21 buffer is reused.
+- Measured on the `tw_480` clip (852×480@24), frequency-normalized to
+  1344 MHz: **27.1 → 11.2 ms CPU per frame**, 100/100 frames presented
+  (governor is `conservative`, ~648 MHz under load, sysfs not writable).
+- `device/TwitchA30/player.py`: a ytcedar exit 4 (VE stall) during a **VOD**
+  now restarts at the current position using the same loop as the live
+  restart (previously only `player.live` restarted; a VOD stall dropped back
+  to the menu). Live still restarts at the live edge, restarts capped at 30.
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

@@ -38,10 +38,12 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 
-The zip is self-contained (yt-dlp, `bin/ytcedar`, `lib/` included); the
-`ytcedar` binary is the build with the 32-byte stage alignment fix and both
-stall detectors (sha256 `96bca74d…`; see `HANDOFF.md`). Launch the app from
-the Spruce Apps menu.
+The zip is self-contained (yt-dlp, `bin/ytcedar`, `lib/` included). The
+current `ytcedar` (sha256 `9dc52364…`, from a30-youtube 2026-12-27) draws
+NV21 straight to the framebuffer with the NEON kernel (`display_present_nv21`)
+— 22.6 → 9.9 ms CPU per frame at 480p and 100 % of frames presented — and
+`player.py` restarts the pipeline at the current position when ytcedar exits
+4 (VE stall), for VODs as well as live. See `HANDOFF.md`.
 
 ## channels.txt
 

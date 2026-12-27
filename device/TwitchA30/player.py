@@ -429,20 +429,21 @@ def run():
                 # ad slate has a different SPS/resolution and the VE stalls;
                 # ytcedar then exits 4). Restart the pipeline at the live
                 # edge instead of dropping back to the menu.
-                if player.live and not quit_now and restarts < 30:
+                if (player.live or fp == 4) and not quit_now and restarts < 30:
                     restarts += 1
-                    log("live: restarting playback (%d)" % restarts)
+                    target = 0.0 if player.live else player.position()
+                    log("live: restarting playback (%d) at %.0fs" % (restarts, target))
                     player.stop()
                     show_buffering()
                     time.sleep(0.5)
-                    if player.start_checked(0.0):
+                    if player.start_checked(target):
                         continue
                     if src:
                         u2, l2 = resolve_urls(src)
                         if u2:
                             player.url, player.live = u2, l2
                             log("fresh url, retrying")
-                            if player.start_checked(0.0):
+                            if player.start_checked(target):
                                 continue
                     log("could not restart live playback")
                 break
