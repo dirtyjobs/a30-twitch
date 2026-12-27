@@ -94,6 +94,8 @@ Files in `device/TwitchA30/`:
 - `config.json`, `channels.txt`, `icon.png`, `buffering.raw`
 - `recent.txt` — created at runtime (recent channels)
 - `thumbs/` — created at runtime (cached channel previews)
+- `quality.txt` — created at runtime (chosen stream height: 160, 360 or 480;
+  default 360; read by `twitch_a30.py` on resolve and `player.py` on re-resolve)
 - Search: GQL endpoint `https://gql.twitch.tv/gql`, Client-ID
   `ue6666qo983tsx6so1t0vnawi233wa`; query `searchFor(userQuery,
   platform:"web")` -> `channels.items` (`login`, `displayName`,

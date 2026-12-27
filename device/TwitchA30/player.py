@@ -51,7 +51,24 @@ GOOD_JSON = STREAM + "/a30-system.good.json"
 RESUMER = STREAM + "/resume_ui.py"
 PY = "/mnt/SDCARD/spruce/bin/python/bin/python3.10"
 YTDLP = STREAM + "/yt-dlp"
-FORMAT = "best[height<=360][vcodec^=avc1]/best[height<=360]/best"
+QUALITY_FILE = STREAM + "/quality.txt"
+
+
+def _quality_height():
+    """Saved stream height from quality.txt (160/360/480), default 360."""
+    try:
+        with open(QUALITY_FILE) as f:
+            n = int(f.read().strip())
+        if n in (160, 240, 360, 480, 720):
+            return n
+    except Exception:
+        pass
+    return 360
+
+
+def _format():
+    h = _quality_height()
+    return "best[height<=%d][vcodec^=avc1]/best[height<=%d]/best" % (h, h)
 
 
 def yt_env():
@@ -65,7 +82,7 @@ def resolve_urls(src):
     start fails: the .m3u8 may have expired or the channel went live)."""
     try:
         p = subprocess.run([PY, YTDLP, "--no-warnings", "--print", "is_live",
-                            "--print", "urls", "-f", FORMAT, src],
+                            "--print", "urls", "-f", _format(), src],
                            capture_output=True, text=True, timeout=240,
                            env=yt_env(), cwd=STREAM)
     except Exception as e:

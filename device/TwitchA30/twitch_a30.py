@@ -5,7 +5,8 @@ channels (channels.txt) + recent entries. "Search channels..." opens the
 on-screen keyboard for a term and queries Twitch's GQL searchFor endpoint
 with Spruce curl (live channels only); results show as thumbnail rows (thumb
 left, title right) built from live_user_<login>-320x180.jpg previews cached
-in thumbs/. A on the URL row opens the keyboard for a channel name or full
+in thumbs/. The "Quality: 360p" row opens a small picker (160p / 360p / 480p)
+saved to quality.txt and read by player.py for re-resolves too. A on the URL row opens the keyboard for a channel name or full
 URL; A on a channel/recent row plays it directly. The term is normalized to
 a twitch.tv URL and resolved with yt-dlp ("--print is_live --print urls -f
 best[height<=480][vcodec^=avc1]/..."), which yields the HLS .m3u8 plus
@@ -44,7 +45,8 @@ PLAY_FILE = "/tmp/tw_play.txt"
 CMD_FILE = "/tmp/cmd_to_run.sh"
 PLAY_SCRIPT = APP_DIR + "/play.sh"
 MARKER = "/tmp/tw_opened"
-FORMAT = "best[height<=360][vcodec^=avc1]/best[height<=360]/best"
+QUALITY_FILE = APP_DIR + "/quality.txt"
+QUALITIES = [(160, "160p"), (360, "360p"), (480, "480p")]
 MAX_RECENT = 5
 RESOLVE_TIMEOUT = 120
 CURL = "/mnt/SDCARD/spruce/bin/curl"
@@ -114,6 +116,37 @@ def _save_recent(term):
             f.write("\n".join(terms[:MAX_RECENT]) + "\n")
     except OSError:
         pass
+
+
+def _format_for(height):
+    return "best[height<=%d][vcodec^=avc1]/best[height<=%d]/best" % (height, height)
+
+
+def _load_quality():
+    """Saved stream height from quality.txt (160/360/480), default 360."""
+    try:
+        with open(QUALITY_FILE) as f:
+            n = int(f.read().strip())
+        if any(n == q for q, _ in QUALITIES):
+            return n
+    except Exception:
+        pass
+    return 360
+
+
+def _save_quality(n):
+    try:
+        with open(QUALITY_FILE, "w") as f:
+            f.write("%d\n" % n)
+    except OSError:
+        pass
+
+
+def _quality_label(n):
+    for q, label in QUALITIES:
+        if q == n:
+            return label
+    return "%dp" % n
 
 
 def _load_channels():
@@ -435,7 +468,8 @@ def _title_for(term):
 
 def _resolve(src):
     """(stream_url, live) for a source URL via yt-dlp --print is_live/urls."""
-    p = _ytdlp(["--print", "is_live", "--print", "urls", "-f", FORMAT, src],
+    p = _ytdlp(["--print", "is_live", "--print", "urls", "-f",
+                _format_for(_load_quality()), src],
                RESOLVE_TIMEOUT)
     lines = [l.strip() for l in (p.stdout or "").splitlines() if l.strip()]
     live = lines[0].lower() == "true" if lines else False
@@ -491,6 +525,32 @@ def _busy(ui, title, line, sub, fn):
     if "e" in box:
         raise box["e"]
     return box.get("r")
+
+
+def _quality_flow(ui):
+    """Pick stream quality (160p/360p/480p); saved to quality.txt."""
+    heights = [q for q, _ in QUALITIES]
+    rows = [label for _, label in QUALITIES]
+    cur = _load_quality()
+    sel = heights.index(cur) if cur in heights else 1
+    top_idx = 0
+    while True:
+        ui.list_screen("Quality", rows, sel, top_idx, footer="A: set   B: back")
+        if not Controller.get_input():
+            time.sleep(0.03)
+            continue
+        inp = Controller.last_input()
+        if inp == ControllerInput.B:
+            return
+        if inp == ControllerInput.DPAD_UP:
+            sel = len(rows) - 1 if sel <= 0 else sel - 1
+        elif inp == ControllerInput.DPAD_DOWN:
+            sel = 0 if sel >= len(rows) - 1 else sel + 1
+        elif inp == ControllerInput.A:
+            _save_quality(heights[sel])
+            _log("quality %s" % rows[sel])
+            return
+        top_idx = ui.scroll(sel, top_idx)
 
 
 def _search_flow(ui, thumbs, term):
@@ -569,7 +629,8 @@ def run(**kwargs):
     ui = _Ui()
     thumbs = _Thumbs()
     while True:
-        rows = (["Search channels...", "Enter channel or VOD URL..."]
+        rows = (["Search channels...", "Enter channel or VOD URL...",
+                 "Quality: " + _quality_label(_load_quality())]
                 + _load_channels() + _load_recent())
         seen = set()
         uniq = []
@@ -605,6 +666,8 @@ def run(**kwargs):
                     mode = "url"
                     text = (OnScreenKeyboard().get_input("Twitch channel or URL",
                                                          starting_text="") or "").strip()
+                elif sel == 2:
+                    mode = "quality"
                 else:
                     mode = "play"
                     text = rows[sel]
@@ -612,6 +675,9 @@ def run(**kwargs):
             top_idx = ui.scroll(sel, top_idx)
         if mode == "search":
             _search_flow(ui, thumbs, text)
+            continue
+        if mode == "quality":
+            _quality_flow(ui)
             continue
         url = _normalize(text)
         if not url:

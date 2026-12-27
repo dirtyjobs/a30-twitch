@@ -21,6 +21,7 @@ channel `lofigirl` resolved and played (m3u8, 852x480). VOD:
 | Home list | A | play the selected recent/channel |
 | Home list | A on `Search channels...` | open the keyboard; results grid: d-pad up/down, A play, B back |
 | Home list | A on `Enter channel or VOD URL...` | open the keyboard for a channel name or full VOD URL |
+| Home list | A on `Quality: …` | quality picker: 160p / 360p / 480p (saved in `quality.txt`) |
 | Home list | B | exit (from the results grid, back to the home list) |
 | Playback | A or START | pause/resume |
 | Playback | B or SELECT | quit |
@@ -55,9 +56,9 @@ Recently played channels are remembered in `recent.txt` (created at runtime).
   and are cached in `thumbs/`.
 - Input is normalised to `https://www.twitch.tv/<name>` (full URLs used as-is).
 - `yt-dlp --print is_live --print urls` runs on the device, format
-  `best[height<=360][vcodec^=avc1]` — Twitch's 360p tier (640x360 on 16:9
-  channels, i.e. 1:1 with the on-screen picture; 30 fps, Twitch has no 60 fps
-  transcode below 720p).
+  `best[height<=N][vcodec^=avc1]` where N is the quality picked in the
+  `Quality:` row (160p / 360p / 480p, default 360p; saved in `quality.txt`).
+  360p is 640x360 on 16:9 channels — 1:1 with the on-screen picture, 30 fps.
 - The result is written to `/tmp/tw_play.txt` (stream URL, title, live/vod,
   source URL), which `play.sh` uses to start the player.
 - Live: no seek (d-pad L/R ignored). VOD: `-ss` restart at the requested
