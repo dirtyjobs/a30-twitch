@@ -76,6 +76,13 @@ Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 | 720p60 1280x720 | 64% | 16% |
 | 1080p60 1920x1080 | opens and plays; sample interrupted | |
 
+## Release (v1.0)
+
+`TwitchA30-Spruce470-v1.0.zip` on GitHub Releases: self-contained (App/TwitchA30
+with `yt-dlp`, `bin/ytcedar` sha `96bca74d…`, `lib/`), built from the YouTube
+v1.10 zip (same binaries) with this repo's `device/TwitchA30/` files and
+README at the root. Extract to SD root, reboot, launch Twitch from Apps.
+
 ## App layout & contract
 
 Files in `device/TwitchA30/`:
