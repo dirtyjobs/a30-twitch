@@ -340,13 +340,14 @@ class _Ui:
         tw = self.w - tx - 8
         lh_list = Display.get_line_height(FontPurpose.LIST)
         lh_msg = Display.get_line_height(FontPurpose.MESSAGE)
+        lh_sub = Display.get_line_height(FontPurpose.DESCRIPTIVE_LIST_DESCRIPTION)
         for i in range(top_idx, last):
             item = rows[i]
             y = y0 + (i - top_idx) * ROW_H
             selected = (i == sel)
             tcol = (Theme.text_color_selected(FontPurpose.LIST) if selected
                     else Theme.text_color(FontPurpose.LIST))
-            scol = Theme.text_color(FontPurpose.MESSAGE)
+            subcol = _dim(Theme.text_color(FontPurpose.LIST), 0.72)
             if selected:
                 try:
                     Display.render_box(tcol, 2, y, self.w - 4, 2)
@@ -371,13 +372,21 @@ class _Ui:
                         Display.render_box((48, 48, 48), THUMB_X, y + 3, THUMB_W, THUMB_H)
                         Display.render_text(
                             text=self.fit(item.get("title", ""), THUMB_W - 12, FontPurpose.MESSAGE),
-                            x=THUMB_X + 6, y=y + 3 + THUMB_H // 2, color=scol,
+                            x=THUMB_X + 6, y=y + 3 + THUMB_H // 2, color=subcol,
                             purpose=FontPurpose.MESSAGE,
                             render_mode=RenderMode.MIDDLE_LEFT_ALIGNED)
                     except Exception:
                         pass
-                ty = y + 4
-                for ln in self.wrap(item.get("title", ""), tw, FontPurpose.LIST, 2):
+                # Title (+ grey channel/viewers line) must fit INSIDE the row:
+                # the selection outline's bottom bar is at y + ROW_H - 3, so
+                # the block is limited to (ROW_H - 8) px and centred vertically.
+                sub = " · ".join(x for x in (item.get("channel"), item.get("duration")) if x)
+                sub_h = lh_sub if sub else 0
+                max_title = max(1, min(2, (ROW_H - 8 - sub_h) // lh_list))
+                title_lines = self.wrap(item.get("title", ""), tw, FontPurpose.LIST, max_title)
+                block_h = len(title_lines) * lh_list + sub_h
+                ty = y + max(2, (ROW_H - block_h) // 2)
+                for ln in title_lines:
                     try:
                         Display.render_text(text=ln, x=tx, y=ty, color=tcol,
                                             purpose=FontPurpose.LIST,
@@ -385,13 +394,11 @@ class _Ui:
                     except Exception:
                         pass
                     ty += lh_list
-                sub = " · ".join(x for x in (item.get("channel"), item.get("duration")) if x)
                 if sub:
-                    sy = max(ty + 2, y + ROW_H - 4 - lh_msg)
                     try:
-                        Display.render_text(text=self.fit(sub, tw, FontPurpose.MESSAGE),
-                                            x=tx, y=sy, color=scol,
-                                            purpose=FontPurpose.MESSAGE,
+                        Display.render_text(text=self.fit(sub, tw, FontPurpose.DESCRIPTIVE_LIST_DESCRIPTION),
+                                            x=tx, y=ty + 1, color=subcol,
+                                            purpose=FontPurpose.DESCRIPTIVE_LIST_DESCRIPTION,
                                             render_mode=RenderMode.TOP_LEFT_ALIGNED)
                     except Exception:
                         pass
@@ -510,6 +517,14 @@ def _game_streams(name, after=None, first=STREAM_PAGE):
 
 HOME_ROWS = 4          # Search live channels / Search games / Play link / Quality
 HOME_FOOTER = "A: play   SELECT: del   B: exit"
+
+
+def _dim(color, k=0.72):
+    """Dimmed version of a text colour: readable secondary text on black."""
+    try:
+        return (int(color[0] * k), int(color[1] * k), int(color[2] * k))
+    except Exception:
+        return (176, 170, 148)
 
 
 def _home_rows():

@@ -286,6 +286,22 @@ pipe)._
   both, case-insensitive match, missing name -> False, last entry removed
   leaves the file empty (no stray blank line), comment header preserved.
 
+## Grid row text layout fix (2026-12-27)
+
+- Bug: in the thumbnail grid the grey `channel · viewers` line was placed at
+  `max(ty+2, y+ROW_H-4-lh_msg)` with LIST and MESSAGE the same 24px font
+  (nunwen.ttf TTF_FontHeight = 33 px); a 2-line title put it at y+72 so it
+  ran to y+105, past ROW_H=96 — the white selection bar (y+93) and the next
+  row's text crossed it. It was also drawn in Theme MESSAGE grey (#7C6F64,
+  ~4:1 on black).
+- Fix: the title+sub block is now sized to fit `ROW_H - 8` (above the
+  y+ROW_H-3 bar) and centred vertically: with a sub line the title gets 1
+  line at 24px (lh 33) and the sub is drawn in
+  `DESCRIPTIVE_LIST_DESCRIPTION` (18px, lh 25) in `_dim(LIST color, 0.72)`
+  ≈ (180,173,143) — block 58 px, ty=y+19, sub ends y+78 (15 px clear of the
+  bar). Placeholder thumbnails' overlaid title text uses the same readable
+  colour instead of grey-on-grey (48,48,48 box).
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin
