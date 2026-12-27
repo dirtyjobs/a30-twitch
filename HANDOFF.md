@@ -265,6 +265,15 @@ pipe)._
   ~10 items per query and has no cursor — those lists stay capped at what the
   endpoint gives; only the per-game stream list can page.
 
+## Clearer home rows (2026-12-27)
+
+- Labels made self-explanatory: `Search channels...` → `Search live
+  channels...` (search only returns channels that are live), `Enter channel
+  or VOD URL...` → `Play channel or VOD link...` (exact channel or VOD,
+  plays straight away). OSK headers follow: "Search live channels",
+  "Search games", "Channel name or VOD link". Result grid header is
+  "Live channels: <term>"; an empty search says "No live channels".
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

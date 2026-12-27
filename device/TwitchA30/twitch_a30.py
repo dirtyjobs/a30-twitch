@@ -1,6 +1,7 @@
 """Twitch for the Miyoo A30 (Spruce 4.7.0) - runs inside PyUI via pyuiEntry.
 
-Home list = "Search channels...", "Enter channel or VOD URL...", saved
+Home list = "Search live channels...", "Search games...",
+"Play channel or VOD link...", saved
 channels (channels.txt) + recent entries. "Search channels..." opens the
 on-screen keyboard for a term and queries Twitch's GQL searchFor endpoint
 with Spruce curl (live channels only); results show as thumbnail rows (thumb
@@ -839,10 +840,10 @@ def _search_flow(ui, thumbs, term):
         time.sleep(2.5)
         return
     if not results:
-        ui.message("Twitch", "No results", ui.cut(term))
+        ui.message("Twitch", "No live channels", ui.cut(term))
         time.sleep(2.5)
         return
-    _results_flow(ui, thumbs, results, ui.cut("Channels: " + term))
+    _results_flow(ui, thumbs, results, ui.cut("Live channels: " + term))
 
 
 def _games_flow(ui, thumbs, term):
@@ -915,8 +916,8 @@ def run(**kwargs):
     ui = _Ui()
     thumbs = _Thumbs()
     while True:
-        rows = (["Search channels...", "Search games...",
-                 "Enter channel or VOD URL...",
+        rows = (["Search live channels...", "Search games...",
+                 "Play channel or VOD link...",
                  "Quality: " + _quality_label(_load_quality())]
                 + _load_channels() + _load_recent())
         seen = set()
@@ -945,19 +946,19 @@ def run(**kwargs):
             elif inp == ControllerInput.A:
                 if sel == 0:
                     mode = "search"
-                    text = (OnScreenKeyboard().get_input("Search Twitch",
+                    text = (OnScreenKeyboard().get_input("Search live channels",
                                                          starting_text="") or "").strip()
                     if not text:
                         continue
                 elif sel == 1:
                     mode = "games"
-                    text = (OnScreenKeyboard().get_input("Search Twitch games",
+                    text = (OnScreenKeyboard().get_input("Search games",
                                                          starting_text="") or "").strip()
                     if not text:
                         continue
                 elif sel == 2:
                     mode = "url"
-                    text = (OnScreenKeyboard().get_input("Twitch channel or URL",
+                    text = (OnScreenKeyboard().get_input("Channel name or VOD link",
                                                          starting_text="") or "").strip()
                 elif sel == 3:
                     mode = "quality"
