@@ -302,6 +302,17 @@ pipe)._
   bar). Placeholder thumbnails' overlaid title text uses the same readable
   colour instead of grey-on-grey (48,48,48 box).
 
+## Home list section headers (2026-12-27)
+
+- Home rows are now: the 4 fixed rows, then a dim `  Saved:` header +
+  channels.txt entries and a dim `  Recent:` header + visited entries
+  (each section only when non-empty; recents still dedupe against saved).
+  Header rows carry a `\x01` prefix (HDR) — `list_screen` draws them dimmed
+  with no selection styling, and `_step(rows, i, d)` is used for DPAD up/down
+  so the cursor skips headers and wraps. A pins the header, SELECT ignores it.
+  After a delete, if the selection would land on a header it steps to the
+  next entry (or back).
+
 ## What we found
 
 **The pipeline is already source-agnostic.** ytcedar reads an MPEG-TS from stdin

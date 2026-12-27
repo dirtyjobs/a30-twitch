@@ -316,6 +316,14 @@ class _Ui:
         y = self.top + 4
         last = min(len(rows), top_idx + self.visible)
         for i in range(top_idx, last):
+            if str(rows[i]).startswith(HDR):
+                Display.render_text(
+                    text=self.cut("  " + str(rows[i])[1:], "  "), x=6, y=y,
+                    color=_dim(Theme.text_color(FontPurpose.LIST), 0.58),
+                    purpose=FontPurpose.LIST,
+                    render_mode=RenderMode.TOP_LEFT_ALIGNED)
+                y += self.row_h
+                continue
             selected = (i == sel)
             color = (Theme.text_color_selected(FontPurpose.LIST) if selected
                      else Theme.text_color(FontPurpose.LIST))
@@ -516,6 +524,7 @@ def _game_streams(name, after=None, first=STREAM_PAGE):
 
 
 HOME_ROWS = 4          # Search live channels / Search games / Play link / Quality
+HDR = "\x01"           # prefix of a non-selectable home-list section header
 HOME_FOOTER = "A: play   SELECT: del   B: exit"
 
 
@@ -528,19 +537,44 @@ def _dim(color, k=0.72):
 
 
 def _home_rows():
-    """Home list: the 4 fixed rows + channels.txt + recents, deduped."""
-    rows = (["Search live channels...", "Search games...",
-             "Play channel or VOD link...",
-             "Quality: " + _quality_label(_load_quality())]
-            + _load_channels() + _load_recent())
-    seen = set()
-    uniq = []
-    for r in rows:
-        key = r.lower()
-        if key not in seen:
-            seen.add(key)
-            uniq.append(r)
-    return uniq
+    """Home list: 4 fixed rows, then the 'Saved:' channels.txt entries and the
+    'Recent:' visited entries (deduped). Section headers start with HDR and
+    are skipped by navigation / not playable."""
+    head = ["Search live channels...", "Search games...",
+            "Play channel or VOD link...",
+            "Quality: " + _quality_label(_load_quality())]
+    seen = set(h.lower() for h in head)
+    saved, recent = [], []
+    for r in _load_channels():
+        k = r.lower()
+        if k not in seen:
+            seen.add(k)
+            saved.append(r)
+    for r in _load_recent():
+        k = r.lower()
+        if k not in seen:
+            seen.add(k)
+            recent.append(r)
+    rows = list(head)
+    if saved:
+        rows.append(HDR + "Saved:")
+        rows.extend(saved)
+    if recent:
+        rows.append(HDR + "Recent:")
+        rows.extend(recent)
+    return rows
+
+
+def _step(rows, i, d):
+    """Move selection by d, skipping section headers, wrapping around."""
+    n = len(rows)
+    if n <= 0:
+        return 0
+    for _ in range(n):
+        i = (i + d) % n
+        if not str(rows[i]).startswith(HDR):
+            return i
+    return 0
 
 
 def _remove_entry(name):
@@ -1002,18 +1036,20 @@ def run(**kwargs):
                 _log("close")
                 return
             if inp == ControllerInput.DPAD_UP:
-                sel = len(rows) - 1 if sel <= 0 else sel - 1
+                sel = _step(rows, sel, -1)
             elif inp == ControllerInput.DPAD_DOWN:
-                sel = 0 if sel >= len(rows) - 1 else sel + 1
+                sel = _step(rows, sel, 1)
             elif inp == ControllerInput.SELECT:
                 # delete a saved channel / recent entry from the list
-                if sel >= HOME_ROWS:
+                if sel >= HOME_ROWS and not str(rows[sel]).startswith(HDR):
                     name = rows[sel]
                     if _remove_entry(name):
                         _log("delete %r" % name)
                         rows = _home_rows()
                         if sel >= len(rows):
                             sel = len(rows) - 1
+                        if str(rows[sel]).startswith(HDR):
+                            sel = _step(rows, sel, 1) if sel + 1 < len(rows) else _step(rows, sel, -1)
                         top_idx = ui.scroll(sel, top_idx)
                         ui.list_screen("Twitch", rows, sel, top_idx,
                                        footer=HOME_FOOTER)
