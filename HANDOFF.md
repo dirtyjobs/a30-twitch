@@ -380,6 +380,43 @@ default ladder → nothing the Cedar can't hardware-decode, nothing to transcode
 - `LD_LIBRARY_PATH` discipline: never expose `/mnt/SDCARD/stream/libs` to
   yt-dlp/ffmpeg (libresolv shadowing).
 
+## Ad-slate resolution change → decoder reopen (2026-12-31)
+
+Symptom: Twitch "buffering like crazy" = the restart loop (`twitch.log`: 30
+`ytcedar ended rc=4` in 5 min, then `player exit` at the cap). Not the
+network (Wi-Fi -41 dBm, 72 Mbit/s, clean 480x360@30 capture) and not device
+state (reboot 05:27 UTC did not help; VE CMA 126 MB free, 44 °C, binary sha
+matched).
+
+- The 360p30 rendition (480x360, Main@L3.0, `pic_order_cnt_type=2`, I/P only)
+  is fine. Twitch now splices its ad slate **inline in the same TS**,
+  mid-segment, with a new SPS/PPS: **256x144, Main@L1.2,
+  `pic_order_cnt_type=0`, `max_num_ref_frames=4`, B-slices** (slice_type 6).
+  The playlist has no `Amazon|` titles and no `EXT-X-DISCONTINUITY` for it
+  (15-16 `live` segments) — it starts 6-8 s into a session and lasts ~10-20 s.
+- `ytcedar` opened the Cedar VE at the session's first geometry and never
+  re-inited: at the splice the VE stopped emitting pictures (watchdog
+  `no video frames for 60 packets`, rc=4); `player.py` restarted at the live
+  edge (still the slate) → loop.
+- Fix in `a30-youtube/ytcedar` (binary sha256
+  `bde7acc1a699dca06a25f7eeebf39c484d078fab6ec612bb66553a63849deded`,
+  installed in `App/TwitchA30/bin/` and `App/YouTubeA30/bin/`; previous binary
+  kept as `ytcedar.before-adreopen-20261231-055044`):
+  - `ytcedar.c`: minimal H.264 SPS geometry parser (`sps_size`/`au_sps_size`);
+    an AU whose SPS has a different picture size closes and reopens the cedar
+    decoder at the new size and calls `display_set_video()`
+    (`ytcedar: video 480x360 -> 256x144, reopening decoder`).
+  - watchdog: `pkts_since_pic >= 60` now also needs 4 s of wall time with no
+    picture. The packet count alone false-tripped whenever the VE lagged
+    behind a burst of packets (on good content too); the stall line logs
+    `cedar_state()` (`valid/empty/total/sdata/sframe/last_r`).
+- Device tests (all rc=0, reopen logged where expected): `n360.ts`
+  (480x360 → slate at 6 s) 3/3, `adclean.ts` (slate only, 256x144 B) 2/2,
+  `cap3.ts` 2/2, 100 s live `ffmpeg | ytcedar` pipe clean.
+- Build: cybertron container `mlbuild`, `/src/ytcedar`, now scripted as
+  `~/build/moonlight-a30/build_ytcedar.sh` (same gcc line as the a30-youtube
+  README; stock sources rebuild byte-identical `8f0e09e2…`).
+
 ## Original plan (built as described; kept for history)
 
 Mirror the YouTube app's shape:
