@@ -32,12 +32,12 @@ Requires **Spruce 4.7.0 on a Miyoo A30**. No file editing, no SSH.
 
 1. Download the latest zip from
    [Releases](https://github.com/dirtyjobs/a30-twitch/releases/latest)
-   (`TwitchA30-Spruce470-v1.15.zip`).
+   (`TwitchA30-Spruce470-v1.16.zip`).
 2. Extract it onto the root of the SD card → `/mnt/SDCARD/App/TwitchA30/…`.
 3. Reboot (or leave and re-enter PyUI). **Twitch** is in the Apps menu.
 
 The zip is self-contained (yt-dlp, `bin/ytcedar`, `lib/` included). The
-current `ytcedar` (sha256 `8f0e09e2…`, from a30-youtube 2026-12-27) draws
+current `ytcedar` (sha256 `bde7acc1…`, from a30-youtube 2026-12-31) draws
 NV21 straight to the framebuffer with the NEON kernel (`display_present_nv21`)
 — 22.6 → 9.9 ms CPU per frame at 480p and 100 % of frames presented — and
 presents only the valid picture rectangle (`nRightOffset`/`nBottomOffset`,

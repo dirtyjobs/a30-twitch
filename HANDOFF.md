@@ -80,16 +80,20 @@ Measured on the A30 (xqc live, per 10 s window, one core = 100%):
 
 ## Release
 
-Latest: `TwitchA30-Spruce470-v1.15.zip` on GitHub Releases (v1.15 is a docs
+Latest: `TwitchA30-Spruce470-v1.16.zip` on GitHub Releases (v1.16 ships the
+new `bin/ytcedar` — mid-stream SPS reopen for Twitch's 256x144 ad slate and a
+time-based silent-stall watchdog, sha256 `bde7acc1…`; v1.15 was a docs
 refresh; v1.0 first
 release, v1.1 quality picker, v1.2 config wording, v1.3 the 2026-12-27
 ytcedar draw path + VOD stall restart; v1.4–v1.5 direct resolve + readable
 resolve errors; v1.6–v1.7 game search and paging; v1.8 clearer home labels;
 v1.9 SELECT delete; v1.10 grid row layout; v1.11 `Saved:`/`Recent:` headers;
 v1.12 `Recent games:`; v1.13 `Recent channels:` heading; v1.14 new
-`bin/ytcedar` with the valid picture rectangle — full list on the Releases
-page). Self-contained (App/TwitchA30 with `yt-dlp`, `bin/ytcedar` sha
-`8f0e09e2…`, `lib/`), built from the YouTube zip (same binaries) with this
+`bin/ytcedar` with the valid picture rectangle; v1.15 docs refresh; v1.16 new
+`bin/ytcedar` (SPS reopen for the ad slate, time-based watchdog) — full list
+on the Releases page). Self-contained (App/TwitchA30 with `yt-dlp`,
+`bin/ytcedar` sha `bde7acc1…`, `lib/`), built from the YouTube zip (same
+binaries) with this
 repo's `device/TwitchA30/` files and README at the root. Extract to SD root,
 reboot, launch Twitch from Apps.
 
@@ -113,7 +117,7 @@ Files in `device/TwitchA30/`:
   `broadcastSettings.title`, `stream.game.name`; live channels only); thumb
   `https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-320x180.jpg`
   (200 on device, ~15 KB)
-- `yt-dlp`, `bin/ytcedar` (sha `8f0e09e2…`), `lib/` — shipped in the release
+- `yt-dlp`, `bin/ytcedar` (sha `bde7acc1…`), `lib/` — shipped in the release
   zip; same binaries as the YouTube app's
 
 `/tmp/tw_play.txt` — written by the app, read by `player.py`, 4 lines:
@@ -136,7 +140,8 @@ aligned on armhf. saltybet's 640x480 rendition landed at `...008`; lofigirl's
 Fix: `posix_memalign(..., 32, ...)` for `stage` in
 `a30-youtube/ytcedar/display_a30.c` (commit 3343e1a there); rebuilt ytcedar
 sha256 `4211eff7…` (later rebuilt for the stall detectors — `96bca74d…` — and
-again 2026-12-27; current sha `8f0e09e2…`, see below), installed into both
+again 2026-12-27; `8f0e09e2…` until 2026-12-31, now `bde7acc1…`, see the
+"Ad-slate resolution change" section above), installed into both
 `/mnt/SDCARD/App/TwitchA30/bin/ytcedar` and
 `/mnt/SDCARD/App/YouTubeA30/bin/ytcedar`. Re-tested: saltybet TS and a
 lofigirl TS both played clean (rc=0) and saltybet played through `play.sh`
